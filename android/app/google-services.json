@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "995231517858",
+    "project_id": "rpcbuilders-d7241",
+    "storage_bucket": "rpcbuilders-d7241.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:995231517858:android:8246950f2d908933b79bfb",
+        "android_client_info": {
+          "package_name": "com.rpcbuilderssupply.rpc_builders_supply"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAzoO5AznZywlwDM-kFwOxKI876bdSCcx0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
