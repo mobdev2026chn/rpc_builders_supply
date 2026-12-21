@@ -26,10 +26,6 @@ import 'inventory_repository.dart';
 /// A quantity the way the web prints one (`toLocaleString('en-IN')`).
 String fmtQty(num v) => Fmt.number(v);
 
-/// "Track real-time inventory levels…" — the web page header's description.
-const _pageDescription =
-    'Track real-time inventory levels, inward receipts, outward dispatches, stock points, and catalog reorder thresholds.';
-
 String _today() => DateFormat('yyyy-MM-dd').format(DateTime.now());
 
 Future<T> _safe<T>(Future<T> f, T fallback) async {
@@ -386,8 +382,6 @@ class _ItemsTabState extends State<_ItemsTab> with AutomaticKeepAliveClientMixin
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
             sliver: SliverList.list(
               children: [
-                Text(_pageDescription, style: AppFonts.panel(size: 12.5, color: c.textMuted)),
-                const SizedBox(height: 10),
                 TwoColumnGrid(
                   children: [
                     CrmKpi(
@@ -861,8 +855,6 @@ class _MovementsTabState extends State<_MovementsTab> with AutomaticKeepAliveCli
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
             sliver: SliverList.list(
               children: [
-                Text(_pageDescription, style: AppFonts.panel(size: 12.5, color: c.textMuted)),
-                const SizedBox(height: 10),
                 TwoColumnGrid(
                   children: [
                     CrmKpi(

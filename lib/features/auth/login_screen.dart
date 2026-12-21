@@ -251,12 +251,12 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 3),
-            Text(
-              _isCustomer
-                  ? 'Sign in for live rates, quotes and order tracking.'
-                  : 'For RPC staff, agents, vendors and admins.',
-              style: AppFonts.panel(size: 12.5, height: 1.35, color: _c.muted),
-            ),
+            // Text(
+            //   _isCustomer
+            //       ? 'Sign in for live rates, quotes and order tracking.'
+            //       : 'For RPC staff, agents, vendors and admins.',
+            //   style: AppFonts.panel(size: 12.5, height: 1.35, color: _c.muted),
+            // ),
             if (_error != null) ...[
               const SizedBox(height: 10),
               _ErrorAlert(

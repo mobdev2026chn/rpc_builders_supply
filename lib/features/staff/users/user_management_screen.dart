@@ -486,21 +486,6 @@ flexibleSpace: const AppBarSkyline(),
 // Shared bits
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// The page subtitle under the title, as on the web.
-class _PageIntro extends StatelessWidget {
-  const _PageIntro();
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Text(
-      'Dynamically create roles categorized by fixed designations, configure granular permissions, and manage '
-      'user authorizations.',
-      style: AppFonts.panel(size: 12, height: 1.4, color: context.panel.textMuted),
-    ),
-  );
-}
-
 /// The four / six `rpc-kpi-card`s above a tab, two to a row.
 class _KpiCards extends StatelessWidget {
   const _KpiCards(this.items);
@@ -804,7 +789,6 @@ class _UsersTabState extends State<_UsersTab> with AutomaticKeepAliveClientMixin
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
         children: [
-          const _PageIntro(),
           _KpiCards([
             ('Total Staff Users', '${stats.total}', 'Accounts', Icons.person_outline_rounded, _blue),
             ('Active Users', '${stats.active}', 'Enabled', Icons.check_circle_outline_rounded, _green),
@@ -1524,7 +1508,6 @@ class _RolesTabState extends State<_RolesTab> with AutomaticKeepAliveClientMixin
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
         children: [
-          const _PageIntro(),
           _KpiCards([
             ('Total Dynamic Roles', '${stats.total}', 'Roles', Icons.verified_user_outlined, _purple),
             ('Active Roles', '${stats.active}', 'Enabled', Icons.check_circle_outline_rounded, _green),
@@ -2011,7 +1994,6 @@ class _ActivityTabState extends State<_ActivityTab> with AutomaticKeepAliveClien
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _PageIntro(),
           _KpiCards([
             ('Total Activities', v('total'), 'Records', Icons.history_rounded, _blue),
             ('Today', v('today'), 'Activities', Icons.today_rounded, _purple),

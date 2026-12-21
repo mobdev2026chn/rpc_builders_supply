@@ -321,11 +321,6 @@ flexibleSpace: const AppBarSkyline(),
                       ),
                       const SizedBox(height: 6),
                     ],
-                    Text(
-                      'Order Confirmed → Move to Dispatch → Select Products & Vehicle → Out for Delivery → Delivered.',
-                      style: AppFonts.panel(size: 12, color: c.textMuted),
-                    ),
-                    const SizedBox(height: 10),
                     _kpis(c, counts),
                     const SizedBox(height: 10),
                     SegmentTabs(

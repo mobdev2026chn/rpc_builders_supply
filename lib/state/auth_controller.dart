@@ -120,7 +120,7 @@ class AuthController extends ChangeNotifier {
     if (as == SessionType.staff) {
       try {
         final res = asJson(await _api.post('/auth/user/login', body: body));
-        return _startSession(res, SessionType.staff);
+        return await _startSession(res, SessionType.staff);
       } on ApiException catch (e) {
         // The panel answers 403 "Customer accounts do not have access…".
         if (e.isForbidden && e.message.toLowerCase().contains('customer')) {

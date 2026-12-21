@@ -10,6 +10,7 @@ import '../../../widgets/common.dart';
 import '../../../widgets/motion.dart';
 import '../widgets/chart_kit.dart' as kit;
 import '../widgets/staff_widgets.dart';
+export '../widgets/staff_widgets.dart' show CompactDateRangeResult, showCompactDateRangePicker;
 
 // Local building blocks for the CRM core screens (dashboard, activities, lead
 // rules, leads). Kept in this folder so the shared widgets stay untouched.
@@ -975,16 +976,23 @@ class CrmKpiCard extends StatelessWidget {
 /// One web "Select" filter as a chip: shows the placeholder ("All Sources")
 /// when empty, otherwise the selection; tap opens a picker.
 class DropdownFilterChip extends StatelessWidget {
-  const DropdownFilterChip({super.key, required this.label, required this.active, required this.onTap});
+  const DropdownFilterChip({
+    super.key,
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.trailingMargin = 6,
+  });
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final double trailingMargin;
 
   @override
   Widget build(BuildContext context) {
     final c = context.panel;
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
+      padding: EdgeInsets.only(right: trailingMargin),
       child: InputChip(
         onPressed: onTap,
         selected: active,
@@ -994,15 +1002,17 @@ class DropdownFilterChip extends StatelessWidget {
         label: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 170),
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: AppFonts.panel(
-                  size: 12.5,
-                  weight: active ? FontWeight.w700 : FontWeight.w500,
-                  color: active ? c.action : c.textSecondary,
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 170),
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFonts.panel(
+                    size: 12.5,
+                    weight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: active ? c.action : c.textSecondary,
+                  ),
                 ),
               ),
             ),

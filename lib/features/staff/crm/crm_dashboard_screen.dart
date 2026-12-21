@@ -346,11 +346,6 @@ flexibleSpace: const AppBarSkyline(),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 32),
         children: [
-          Text(
-            'Track enquiries, converted leads, quotations, total sales value, and employee conversion performance.',
-            style: AppFonts.panel(size: 12.5, color: c.textMuted, height: 1.35),
-          ),
-          const SizedBox(height: 8),
           SizedBox(
             height: 44,
             child: ListView(

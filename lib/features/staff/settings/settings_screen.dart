@@ -76,30 +76,13 @@ class _SettingsBody extends StatelessWidget {
         appBar: AppBar(
           title: const LiveTitle(Text(SettingsScreen.title)),
 flexibleSpace: const AppBarSkyline(),
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(72 + 40),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                  child: Text(
-                    'Centrally manage system integrations, configurations, and customer invoice templates.',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppFonts.panel(size: 12, height: 1.35, color: c.textMuted),
-                  ),
-                ),
-                TabBar(
-                  labelColor: c.action,
-                  indicatorColor: c.action,
-                  unselectedLabelColor: c.textMuted,
-                  tabs: [
-                    for (final t in tabs) Tab(text: t.$2, icon: Icon(t.$3, size: 20), iconMargin: EdgeInsets.zero),
-                  ],
-                ),
-              ],
-            ),
+          bottom: TabBar(
+            labelColor: c.action,
+            indicatorColor: c.action,
+            unselectedLabelColor: c.textMuted,
+            tabs: [
+              for (final t in tabs) Tab(text: t.$2, icon: Icon(t.$3, size: 20), iconMargin: EdgeInsets.zero),
+            ],
           ),
         ),
         body: TabBarView(
@@ -191,12 +174,6 @@ class _IntegrationsTabState extends State<IntegrationsTab> with AutomaticKeepAli
           Text(
             'Third-Party Integrations',
             style: AppFonts.panel(size: 18, weight: FontWeight.w700, color: c.textPrimary),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Connect third-party platforms to power email notifications, lead generation, accounting, and messaging '
-            'workflows.',
-            style: AppFonts.panel(size: 12.5, height: 1.4, color: c.textMuted),
           ),
           const SizedBox(height: 10),
           Align(

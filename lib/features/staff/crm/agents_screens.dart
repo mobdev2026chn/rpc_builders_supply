@@ -276,23 +276,8 @@ class _AgentsListScreenState extends State<AgentsListScreen> {
       title: 'Agent Management',
       child: Scaffold(
         appBar: AppBar(
-          title: LiveTitle(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Agent Management'),
-                Text(
-                  perms.superAdmin
-                      ? 'Global view: Manage commissioned agents and portal credentials.'
-                      : 'My Agent Profile: View agent profile and commission details.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppFonts.panel(size: 11, color: c.textMuted),
-                ),
-              ],
-            ),
-          ),
-flexibleSpace: const AppBarSkyline(),
+          title: const LiveTitle(Text('Agent Management')),
+          flexibleSpace: const AppBarSkyline(),
           actions: [
             IconButton(tooltip: 'Refresh', onPressed: _load, icon: const Icon(Icons.refresh_rounded)),
             if (perms.superAdmin)

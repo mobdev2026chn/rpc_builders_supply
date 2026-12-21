@@ -147,12 +147,6 @@ flexibleSpace: const AppBarSkyline(),
                           const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Track live progress across the 6 order stages from Pending to Delivered. Click any order '
-                      'number to view the full order & payment details.',
-                      style: AppFonts.panel(size: 12, color: c.textMuted),
-                    ),
                     const SizedBox(height: 10),
                     PanelSearchField(
                       hint: 'Search orders...',

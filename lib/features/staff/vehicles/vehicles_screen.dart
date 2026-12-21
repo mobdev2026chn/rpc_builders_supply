@@ -45,7 +45,6 @@ class _VehiclesScreenState extends State<VehiclesScreen> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    final c = context.panel;
     // The web route only checks the module (no submodule).
     return RequireAccess(
       module: ModuleKeys.vehicles,
@@ -72,25 +71,9 @@ flexibleSpace: const AppBarSkyline(),
             ],
           ),
         ),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Unified fleet directory, expense tracking, and automated compliance & service alerts.',
-                  style: AppFonts.panel(size: 12.5, color: c.textMuted),
-                ),
-              ),
-            ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabs,
-                children: const [VehicleDirectoryTab(), VehicleExpensesTab(), VehicleRemindersTab()],
-              ),
-            ),
-          ],
+        body: TabBarView(
+          controller: _tabs,
+          children: const [VehicleDirectoryTab(), VehicleExpensesTab(), VehicleRemindersTab()],
         ),
       ),
     );
@@ -441,13 +424,13 @@ class _VehicleExpensesTabState extends State<VehicleExpensesTab> with AutomaticK
 
   Future<void> _pickRange() async {
     final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
+    final res = await showCompactDateRangePicker(
+      context,
       firstDate: DateTime(now.year - 10),
       lastDate: DateTime(now.year + 5),
-      initialDateRange: _range,
+      initialRange: _range,
     );
-    if (picked != null) _set(() => _range = picked);
+    if (res != null) _set(() => _range = res.cleared ? null : res.range);
   }
 
   @override

@@ -486,13 +486,13 @@ class RecordListState<T> extends State<RecordList<T>> {
                 OutlinedButton.icon(
                   onPressed: () async {
                     final now = DateTime.now();
-                    final picked = await showDateRangePicker(
-                      context: ctx,
+                    final res = await showCompactDateRangePicker(
+                      ctx,
                       firstDate: DateTime(now.year - 6),
                       lastDate: DateTime(now.year + 1),
-                      initialDateRange: range,
+                      initialRange: range,
                     );
-                    if (picked != null) setSheet(() => range = picked);
+                    if (res != null) setSheet(() => range = res.cleared ? null : res.range);
                   },
                   icon: const Icon(Icons.date_range_rounded, size: 18),
                   label: Text(
@@ -1698,28 +1698,31 @@ class CrmActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (actions.isEmpty) return const SizedBox.shrink();
     final c = context.panel;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-      child: Row(
-        children: [
-          for (final a in actions)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: OutlinedButton.icon(
-                onPressed: a.onTap,
-                icon: Icon(a.icon, size: 16),
-                label: Text(a.label),
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  foregroundColor: a.color ?? c.textPrimary,
-                  side: BorderSide(color: c.border),
-                  textStyle: AppFonts.panel(size: 12.5, weight: FontWeight.w600),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+        child: Row(
+          children: [
+            for (final a in actions)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: OutlinedButton.icon(
+                  onPressed: a.onTap,
+                  icon: Icon(a.icon, size: 16),
+                  label: Text(a.label),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    foregroundColor: a.color ?? c.textPrimary,
+                    side: BorderSide(color: c.border),
+                    textStyle: AppFonts.panel(size: 12.5, weight: FontWeight.w600),
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -257,11 +257,6 @@ flexibleSpace: const AppBarSkyline(),
                     loading: _fetching,
                     onRefresh: _load,
                     header: [
-                      Text(
-                        'Attendance-driven salary calculation — basic, incentives (per the incentive rules) and '
-                        'deductions, month by month.',
-                        style: AppFonts.panel(size: 12.5, color: c.textMuted),
-                      ),
                       ChipFilterBar(
                         options: webMonthOptions(rows.map((r) => r.month)),
                         selected: _month,

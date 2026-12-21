@@ -319,6 +319,7 @@ flexibleSpace: const AppBarSkyline(),
               )
             : null,
         body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             CrmActionBar([
               if (canDelete)
@@ -373,12 +374,6 @@ flexibleSpace: const AppBarSkyline(),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 96),
         children: [
-          Text(
-            'Centrally manage and access verified contact numbers across Leads, Customers, Companies, '
-            'Employees, and Custom Contacts.',
-            style: AppFonts.panel(size: 12, color: c.textMuted),
-          ),
-          const SizedBox(height: 10),
           PanelSearchField(
             key: ValueKey('search-$_searchVersion'),
             hint: 'Search by name, phone, email, company...',

@@ -655,14 +655,14 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
 
   Future<void> _pickDates() async {
     final now = DateTime.now();
-    final r = await showDateRangePicker(
-      context: context,
+    final res = await showCompactDateRangePicker(
+      context,
       firstDate: DateTime(now.year - 5),
       lastDate: DateTime(now.year + 1),
-      initialDateRange: _f.range,
-      helpText: 'From Date – To Date',
+      initialRange: _f.range,
     );
-    if (r != null) _setFilter(() => _f.range = r);
+    if (res == null) return;
+    _setFilter(() => _f.range = res.cleared ? null : res.range);
   }
 
   Future<void> _activate(CrmLead lead, {bool confirm = false}) async {
@@ -808,7 +808,6 @@ flexibleSpace: const AppBarSkyline(),
   }
 
   Widget _filters(LeadListStats stats) {
-    final fmt = DateFormat('dd-MMM-yyyy');
     String assignmentLabel(String s) =>
         s == 'assigned' ? 'Assigned (${stats.assigned})' : 'Unassigned (${stats.unassigned})';
     return Column(
@@ -900,16 +899,21 @@ flexibleSpace: const AppBarSkyline(),
                 if (v != null) _setFilter(() => _f.users = [for (final o in v) o.value]);
               },
             ),
-            DropdownFilterChip(
-              label: _f.range == null
-                  ? 'From Date – To Date'
-                  : '${fmt.format(_f.range!.start)} – ${fmt.format(_f.range!.end)}',
-              active: _f.range != null,
-              onTap: _pickDates,
-            ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _dateRangeChip() {
+    final fmt = DateFormat('dd-MMM-yyyy');
+    return DropdownFilterChip(
+      label: _f.range == null
+          ? 'From Date – To Date'
+          : '${fmt.format(_f.range!.start)} – ${fmt.format(_f.range!.end)}',
+      active: _f.range != null,
+      trailingMargin: 0,
+      onTap: _pickDates,
     );
   }
 
@@ -966,6 +970,7 @@ flexibleSpace: const AppBarSkyline(),
                 },
               ),
               onActivate: activate,
+              trailing: _dateRangeChip(),
             ),
             if (visible.isNotEmpty) pager(),
           ],
@@ -1081,6 +1086,10 @@ flexibleSpace: const AppBarSkyline(),
                     icon: const Icon(Icons.filter_alt_off_outlined, size: 16),
                     label: const Text('Clear'),
                   ),
+                if (_view != LeadView.table) ...[
+                  const SizedBox(width: 4),
+                  Flexible(child: _dateRangeChip()),
+                ],
               ],
             ),
           ),

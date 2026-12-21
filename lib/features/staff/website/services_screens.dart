@@ -43,9 +43,6 @@ IconData serviceIconData(String key) => switch (key) {
   _ => Icons.inventory_2_outlined,
 };
 
-/// The page subtitle: "N service categor(y|ies) · manage categories and their sub-services".
-String servicesSubtitle(int n) => '$n service categor${n == 1 ? 'y' : 'ies'} · manage categories and their sub-services';
-
 ServicesRepository _repo(BuildContext context) {
   try {
     return Provider.of<ServicesRepository>(context, listen: false);
@@ -163,8 +160,6 @@ class _ServicesPageState extends State<_ServicesPage> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
                 children: [
-                  Text(servicesSubtitle(cats.length), style: AppFonts.panel(size: 13, color: c.textMuted)),
-                  const SizedBox(height: 12),
                   if (cats.isEmpty)
                     PanelCard(
                       child: Padding(

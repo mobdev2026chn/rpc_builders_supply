@@ -29,8 +29,6 @@ class LabOverviewScreen extends StatelessWidget {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
           children: [
-            Text('Dashboard  /  Special Modules  /  $title', style: AppFonts.panel(size: 12, color: c.textMuted)),
-            const SizedBox(height: 12),
             PanelCard(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
               child: Column(

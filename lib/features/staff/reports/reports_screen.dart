@@ -419,12 +419,7 @@ flexibleSpace: const AppBarSkyline(),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
         children: [
-          Text(
-            'Dynamic cross-module business intelligence, aggregations & performance metrics',
-            style: AppFonts.panel(size: 12.5, color: c.textMuted, height: 1.35),
-          ),
           if (_updated != null) ...[
-            const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerLeft,
               child: Tooltip(
@@ -859,13 +854,14 @@ class _RangeSheet extends StatelessWidget {
               ),
               onTap: () async {
                 final now = DateTime.now();
-                final r = await showDateRangePicker(
-                  context: context,
+                final res = await showCompactDateRangePicker(
+                  context,
                   firstDate: DateTime(now.year - 10),
                   lastDate: now,
-                  initialDateRange: range != null && !range!.end.isAfter(now) ? range : null,
+                  initialRange: range != null && !range!.end.isAfter(now) ? range : null,
                 );
-                if (r != null && context.mounted) Navigator.of(context).pop((null, r));
+                if (res == null || !context.mounted) return;
+                Navigator.of(context).pop((null, res.cleared ? null : res.range));
               },
             ),
             if (range != null)

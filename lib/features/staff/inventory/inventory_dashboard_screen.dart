@@ -215,17 +215,11 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
   }
 
   Widget _content() {
-    final c = context.panel;
     final s = InventoryDashboardStats(items: _items!, movements: _moves, range: _range);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
       children: [
-        Text(
-          'Comprehensive asset valuation, operational fleet availability, site dispatches, and maintenance thresholds.',
-          style: AppFonts.panel(size: 12.5, color: c.textMuted),
-        ),
-        const SizedBox(height: 10),
         Align(
           alignment: Alignment.centerLeft,
           child: DatePresetButton(
@@ -314,7 +308,7 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
       trailing: Pill('${s.categories.length} Categories', color: const Color(0xFF163B8A), dense: true),
       spacing: 8,
       children: [
-        _subtitle('Capital valuation and unit volume across business categories'),
+        // _subtitle('Capital valuation and unit volume across business categories'),
         if (s.categories.isEmpty) const InlineEmpty('No asset categories recorded yet.'),
         for (final e in s.categories)
           kit.ChartTip(
@@ -479,10 +473,13 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
       spacing: 8,
       children: [
         _subtitle('Live catalog of purchased machinery, tools, fleet components, and supplies'),
-        Align(
-          alignment: Alignment.centerLeft,
+        SizedBox(
+          width: double.infinity,
           child: FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEA580C), visualDensity: VisualDensity.compact),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFEA580C),
+              minimumSize: const Size.fromHeight(40),
+            ),
             onPressed: _openItems,
             icon: const Icon(Icons.arrow_forward_rounded, size: 16),
             label: Text('Manage All Assets (${s.count})'),
@@ -491,6 +488,7 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
         ChipFilterBar(
           options: ['all', for (final e in s.categories) e.name],
           selected: _category,
+          padding: EdgeInsets.zero,
           labelOf: (k) => k == 'all'
               ? 'All Assets (${s.count})'
               : '$k (${s.categories.firstWhere((e) => e.name == k).count})',
@@ -596,7 +594,15 @@ class _InventoryDashboardScreenState extends State<InventoryDashboardScreen> {
         _subtitle('Purchases received, project site issues, returns, and maintenance dispatches'),
         Align(
           alignment: Alignment.centerLeft,
-          child: TextButton(onPressed: _openStocks, child: const Text('View Complete Log History')),
+          child: TextButton(
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(0, 36),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: _openStocks,
+            child: const Text('View Complete Log History'),
+          ),
         ),
         if (rows.isEmpty)
           Padding(

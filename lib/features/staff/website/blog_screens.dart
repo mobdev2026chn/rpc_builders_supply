@@ -628,9 +628,7 @@ class _CategoryTabState extends State<_CategoryTab> {
             canUpdate: perms.canUpdate,
             onSaved: widget.reload,
           ),
-          const PanelSectionTitle('Categories', padding: EdgeInsets.fromLTRB(2, 16, 2, 2)),
-          const HintText('Manage categories and active status filters for organizing construction articles.'),
-          const SizedBox(height: 10),
+          const PanelSectionTitle('Categories', padding: EdgeInsets.fromLTRB(2, 16, 2, 10)),
           PanelSearchField(
             hint: 'Search category by name or ID...',
             onChanged: (v) => setState(() {
@@ -1050,10 +1048,8 @@ class _BlogsTabState extends State<_BlogsTab> {
           ),
           PanelSectionTitle(
             'All Blog Cards Catalog (${data.blogs.length})',
-            padding: const EdgeInsets.fromLTRB(2, 16, 2, 2),
+            padding: const EdgeInsets.fromLTRB(2, 16, 2, 10),
           ),
-          const HintText('Publish and manage construction guides, tips, and site procedures.'),
-          const SizedBox(height: 10),
           PanelSearchField(
             hint: 'Search blogs by heading, category, slug or ID...',
             onChanged: (v) => setState(() => _query = v),
@@ -1212,8 +1208,6 @@ class _HeroCardState extends State<_HeroCard> {
                 : null,
           ),
           const SizedBox(height: 12),
-          const HintText('Select existing blog: choose which article to feature as the storefront hero guide.'),
-          const SizedBox(height: 8),
           if (_editing)
             PanelDropdown<String>(
               key: ValueKey('hero-$selected'),

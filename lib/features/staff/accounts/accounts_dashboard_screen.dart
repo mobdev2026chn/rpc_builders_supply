@@ -106,11 +106,6 @@ class _DashboardBodyState extends State<_DashboardBody> {
           'Account Management Dashboard',
           style: AppFonts.panel(size: 18, weight: FontWeight.w700, color: c.textPrimary),
         ),
-        const SizedBox(height: 2),
-        Text(
-          'Financial ledger, sales invoices, supplier purchase orders, operating expenses and cashflow statements.',
-          style: AppFonts.panel(size: 12.5, color: c.textMuted),
-        ),
         const SizedBox(height: 10),
         Align(
           alignment: Alignment.centerLeft,

@@ -516,12 +516,12 @@ class _ProductFormState extends State<_ProductForm> {
             Pill('Editing: $name', color: c.info, dense: true),
             const SizedBox(height: 6),
           ],
-          Text(
-            editing != null
-                ? 'Updating product "$name".'
-                : 'Select or add product category and enter product details with GST & specifications.',
-            style: AppFonts.panel(size: 13, color: c.textMuted, height: 1.4),
-          ),
+          // Text(
+          //   editing != null
+          //       ? 'Updating product "$name".'
+          //       : 'Select or add product category and enter product details with GST & specifications.',
+          //   style: AppFonts.panel(size: 13, color: c.textMuted, height: 1.4),
+          // ),
           if (editing != null) ...[
             const SizedBox(height: 8),
             OutlinedButton.icon(

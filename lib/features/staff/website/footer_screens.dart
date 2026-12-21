@@ -186,7 +186,7 @@ Future<void> _launch(String url) async {
   await launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
-/// Section title + description shown above each tab's content.
+/// Section title shown above each tab's content.
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader(this.title, this.description, {this.trailing});
   final String title;
@@ -199,17 +199,10 @@ class _SectionHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: AppFonts.panel(size: 15, weight: FontWeight.w700, color: c.textPrimary)),
-                const SizedBox(height: 3),
-                HintText(description),
-              ],
-            ),
+            child: Text(title, style: AppFonts.panel(size: 15, weight: FontWeight.w700, color: c.textPrimary)),
           ),
           if (trailing != null) ...[const SizedBox(width: 10), trailing!],
         ],

@@ -286,11 +286,6 @@ flexibleSpace: const AppBarSkyline(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Real-time system alerts and workflow updates',
-            style: AppFonts.panel(size: 12.5, color: c.textMuted),
-          ),
-          const SizedBox(height: 10),
           Row(
             children: [
               _Stat('Total', fig(_total), Icons.notifications_none_rounded, c.action),

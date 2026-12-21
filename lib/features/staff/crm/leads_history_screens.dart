@@ -573,13 +573,13 @@ class _HistoryTabState extends State<_HistoryTab> {
                     : '${fmt.format(_range!.start)} – ${fmt.format(_range!.end)}',
                 active: _range != null,
                 onTap: () async {
-                  final r = await showDateRangePicker(
-                    context: context,
+                  final res = await showCompactDateRangePicker(
+                    context,
                     firstDate: DateTime(now.year - 5),
                     lastDate: DateTime(now.year + 1),
-                    initialDateRange: _range,
+                    initialRange: _range,
                   );
-                  if (r != null) _set(() => _range = r);
+                  if (res != null) _set(() => _range = res.cleared ? null : res.range);
                 },
               ),
             ],

@@ -115,14 +115,14 @@ class _StaffReportsTabState extends State<StaffReportsTab> with AutomaticKeepAli
 
   Future<void> _pickRange() async {
     final now = DateTime.now();
-    final r = await showDateRangePicker(
-      context: context,
+    final res = await showCompactDateRangePicker(
+      context,
       firstDate: DateTime(now.year - 5),
       lastDate: DateTime(now.year + 1),
-      initialDateRange: _range,
+      initialRange: _range,
     );
-    if (r == null) return;
-    setState(() => _range = r);
+    if (res == null) return;
+    setState(() => _range = res.cleared ? null : res.range);
     _reload();
   }
 

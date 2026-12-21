@@ -88,11 +88,6 @@ class _OrderFlowScreenState extends State<OrderFlowScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
                 children: [
-                  Text(
-                    'End-to-end pipeline: Customer RFQ → Approval → Order Management → Dispatch Manager → Delivery → Customer Review.',
-                    style: AppFonts.panel(size: 12.5, color: c.textMuted),
-                  ),
-                  const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,

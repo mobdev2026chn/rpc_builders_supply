@@ -296,11 +296,6 @@ class _Header extends StatelessWidget {
             'Website Management Dashboard',
             style: AppFonts.panel(size: 16, weight: FontWeight.w800, color: c.textPrimary),
           ),
-          const SizedBox(height: 3),
-          Text(
-            'Content manager for RPC public website: landing pages, product catalog, services and deals.',
-            style: AppFonts.panel(size: 12.5, color: c.textMuted),
-          ),
           const SizedBox(height: 12),
           // The module selector: its list opens right below the field.
           MenuAnchor(

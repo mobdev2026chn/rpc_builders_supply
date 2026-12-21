@@ -605,16 +605,18 @@ class _ActivityFilterSheetState extends State<_ActivityFilterSheet> {
 
   Future<void> _pickCustom() async {
     final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
+    final res = await showCompactDateRangePicker(
+      context,
       firstDate: DateTime(now.year - 5),
       lastDate: DateTime(now.year + 1),
-      initialDateRange: _range,
+      initialRange: _range,
     );
-    if (picked == null) return;
+    if (res == null) return;
     setState(() {
-      _range = picked;
-      _rangeLabel = '${Fmt.date(picked.start)} – ${Fmt.date(picked.end)}';
+      _range = res.cleared ? null : res.range;
+      _rangeLabel = res.cleared || res.range == null
+          ? null
+          : '${Fmt.date(res.range!.start)} – ${Fmt.date(res.range!.end)}';
     });
   }
 

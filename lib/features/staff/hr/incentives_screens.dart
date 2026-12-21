@@ -284,8 +284,6 @@ class _IncentivesScreenState extends State<IncentivesScreen> with SingleTickerPr
     final onClaims = _tabs.index == 0;
     final claims = _claims;
     final rules = _rules;
-    const description = 'Manage employee commissions, target bonuses, and department incentive scheme rules.';
-    final descriptionText = Text(description, style: AppFonts.panel(size: 12.5, color: c.textMuted));
 
     return RequireAccess(
       module: ModuleKeys.hr,
@@ -342,7 +340,6 @@ flexibleSpace: const AppBarSkyline(),
                     loading: _fetchingClaims,
                     onRefresh: _loadClaims,
                     header: [
-                      descriptionText,
                       _kpis(context),
                       ChipFilterBar(
                         options: webMonthOptions(claims.map((r) => r.month)),
@@ -385,7 +382,7 @@ flexibleSpace: const AppBarSkyline(),
                     items: rules,
                     loading: _fetchingRules,
                     onRefresh: _loadRules,
-                    header: [descriptionText, _kpis(context)],
+                    header: [_kpis(context)],
                     empty: const TableEmpty(
                       icon: Icons.rule_rounded,
                       title: 'No incentive schemes defined',

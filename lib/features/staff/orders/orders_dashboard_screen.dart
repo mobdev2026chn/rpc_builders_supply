@@ -404,11 +404,6 @@ class _DashboardBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Monitor sales order booking, fulfillment pipeline, fleet dispatch and live transit status.',
-          style: AppFonts.panel(size: 12.5, color: c.textMuted),
-        ),
-        const SizedBox(height: 12),
         // The "Date:" / "Module:" filters, side by side on one line.
         DashboardFilterBar(
           filters: [

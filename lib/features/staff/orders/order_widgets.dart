@@ -796,13 +796,13 @@ class DateRangeChip extends StatelessWidget {
       selected: r != null,
       onPressed: () async {
         final now = DateTime.now();
-        final picked = await showDateRangePicker(
-          context: context,
+        final res = await showCompactDateRangePicker(
+          context,
           firstDate: DateTime(now.year - 5),
           lastDate: DateTime(now.year + 1, 12, 31),
-          initialDateRange: r,
+          initialRange: r,
         );
-        if (picked != null) onChanged(picked);
+        if (res != null) onChanged(res.cleared ? null : res.range);
       },
       onDeleted: r == null ? null : () => onChanged(null),
     );

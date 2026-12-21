@@ -374,7 +374,7 @@ flexibleSpace: const AppBarSkyline(),
             const ThemeToggleButton(),
             const NotificationBell(),
             Padding(
-              padding: const EdgeInsets.only(right: 10, left: 2),
+              padding: const EdgeInsets.only(right: 12, left: 4),
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: () => context.push('/staff/profile'),
@@ -715,6 +715,8 @@ flexibleSpace: const AppBarSkyline(),
         flush: true,
         child: _Records(
           rows: activity,
+          maxHeight: 304,
+          scrollableAfter: 4,
           builder: (a) => _ActivityRow(item: a),
         ),
       ),
@@ -995,15 +997,31 @@ class _Initials extends StatelessWidget {
 
 /// A list of rows inside a panel, or its empty message.
 class _Records extends StatelessWidget {
-  const _Records({required this.rows, required this.builder, this.empty = 'No records yet'});
+  const _Records({
+    required this.rows,
+    required this.builder,
+    this.empty = 'No records yet',
+    this.maxHeight,
+    this.scrollableAfter = 4,
+  });
   final List<Json> rows;
   final Widget Function(Json row) builder;
   final String empty;
+  final double? maxHeight;
+  final int scrollableAfter;
 
   @override
   Widget build(BuildContext context) {
     if (rows.isEmpty) return _Empty(text: empty);
     final c = context.panel;
+    if (maxHeight != null) {
+      return _ScrollableRecords(
+        rows: rows,
+        builder: builder,
+        maxHeight: maxHeight!,
+        showScrollbar: rows.length > scrollableAfter,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1012,6 +1030,54 @@ class _Records extends StatelessWidget {
           builder(rows[i]),
         ],
       ],
+    );
+  }
+}
+
+class _ScrollableRecords extends StatefulWidget {
+  const _ScrollableRecords({
+    required this.rows,
+    required this.builder,
+    required this.maxHeight,
+    required this.showScrollbar,
+  });
+
+  final List<Json> rows;
+  final Widget Function(Json row) builder;
+  final double maxHeight;
+  final bool showScrollbar;
+
+  @override
+  State<_ScrollableRecords> createState() => _ScrollableRecordsState();
+}
+
+class _ScrollableRecordsState extends State<_ScrollableRecords> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: widget.maxHeight),
+      child: Scrollbar(
+        controller: _controller,
+        thumbVisibility: widget.showScrollbar,
+        child: ListView.separated(
+          controller: _controller,
+          shrinkWrap: true,
+          primary: false,
+          padding: EdgeInsets.zero,
+          itemCount: widget.rows.length,
+          separatorBuilder: (_, _) => Divider(height: 1, indent: 16, endIndent: 16, color: c.borderSubtle),
+          itemBuilder: (_, i) => widget.builder(widget.rows[i]),
+        ),
+      ),
     );
   }
 }
@@ -1104,13 +1170,21 @@ class _Header extends StatelessWidget {
     final c = context.panel;
     final hour = DateTime.now().hour;
     final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
+    final trimmedName = name.trim();
+    final greeting = trimmedName.isEmpty ? '$greet 👋' : '$greet, $trimmedName 👋';
     final range = rangeLabel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '$greet, $name👋',
-          style: AppFonts.panel(size: 24, weight: FontWeight.w800, color: c.textPrimary, height: 1.2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            greeting,
+            maxLines: 1,
+            softWrap: false,
+            style: AppFonts.panel(size: 24, weight: FontWeight.w800, color: c.textPrimary, height: 1.2),
+          ),
         ),
         const SizedBox(height: 6),
         Row(

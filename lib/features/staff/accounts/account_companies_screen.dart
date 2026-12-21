@@ -317,7 +317,6 @@ flexibleSpace: const AppBarSkyline(),
   }
 
   Widget _body({required bool canUpdate, required bool canDelete}) {
-    final c = context.panel;
     if (_rows == null && _error != null && !_loading) {
       return MessageView.error(_error!, onRetry: _load);
     }
@@ -343,11 +342,6 @@ flexibleSpace: const AppBarSkyline(),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
         children: [
-          Text(
-            'Manage company accounts, contact details, GSTIN, and track company-wise receivables & outstanding.',
-            style: AppFonts.panel(size: 12.5, color: c.textMuted),
-          ),
-          const SizedBox(height: 12),
           PanelCard(
             padding: const EdgeInsets.all(12),
             child: Column(

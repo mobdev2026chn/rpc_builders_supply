@@ -105,11 +105,6 @@ class _HrDashboardBody extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
       children: [
-        Text(
-          'Employee staff directory, daily attendance tracking, payroll processing and staff incentives.',
-          style: AppFonts.panel(size: 13, color: c.textMuted),
-        ),
-        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
           runSpacing: 8,

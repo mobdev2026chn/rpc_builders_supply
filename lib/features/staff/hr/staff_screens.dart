@@ -215,10 +215,6 @@ flexibleSpace: const AppBarSkyline(),
                     loading: _fetching,
                     onRefresh: _load,
                     header: [
-                      Text(
-                        'Employee master — designation, department, joining history, salary structure and incentive rules.',
-                        style: AppFonts.panel(size: 12.5, color: c.textMuted),
-                      ),
                       ChipFilterBar(
                         options: const ['All', ...hrDepartments],
                         selected: _department,

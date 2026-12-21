@@ -613,12 +613,20 @@ class _Thumb extends StatelessWidget {
 
 /// Horizontal scrolling filter chips ("All", "Pending", …).
 class ChipFilterBar extends StatelessWidget {
-  const ChipFilterBar({super.key, required this.options, required this.selected, required this.onSelected, this.labelOf});
+  const ChipFilterBar({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    this.labelOf,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+  });
 
   final List<String> options;
   final String selected;
   final ValueChanged<String> onSelected;
   final String Function(String)? labelOf;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
@@ -627,7 +635,7 @@ class ChipFilterBar extends StatelessWidget {
       height: 44,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        padding: padding,
         itemCount: options.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, i) {

@@ -252,10 +252,22 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
 
   Future<void> _toggle(CrmActivity a) async {
     final next = a.status == 'Completed' ? 'Pending' : 'Completed';
-    setState(() => _busy.add(a.id));
     final noun = _scoped
         ? (a.isReminder ? 'Reminder' : 'Follow-up')
         : (a.isReminder ? 'Task' : 'Activity');
+    final targetName = str(a.target, const ['customerName']).trim();
+    final itemTitle = a.title.trim().isNotEmpty ? a.title.trim() : noun;
+    final label = targetName.isNotEmpty ? '$itemTitle ($targetName)' : itemTitle;
+    final yes = await confirmAction(
+      context,
+      title: next == 'Completed' ? 'Mark as completed?' : 'Reopen as pending?',
+      message: next == 'Completed'
+          ? 'Do you want to mark "$label" as completed?'
+          : 'Do you want to reopen "$label" as pending?',
+      confirmLabel: next == 'Completed' ? 'Complete' : 'Reopen',
+    );
+    if (!yes || !mounted) return;
+    setState(() => _busy.add(a.id));
     final ok = await runAction(
       context,
       () => CrmCoreRepository.of(
@@ -486,15 +498,7 @@ flexibleSpace: const AppBarSkyline(),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 96),
         children: [
-          PageSubtitle(switch (widget.scope) {
-            null => 'Monitor and schedule follow-up tasks and meetings for leads, customers, and companies.',
-            'customer' =>
-              'Follow-ups and task reminders added after the customer was created or converted '
-                  '(lead-period activities are under Lead Management).',
-            _ =>
-              'Follow-ups and task reminders from lead creation until conversion to customer '
-                  '(later customer activities are under Customer Management).',
-          }),
+          const SizedBox(height: 10),
           CrmHeaderActions(
             children: [
               CrmHeaderButton(

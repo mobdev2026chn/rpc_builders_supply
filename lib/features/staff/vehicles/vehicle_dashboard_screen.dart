@@ -111,12 +111,6 @@ class _VehicleDashboardScreenState extends State<VehicleDashboardScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
                 children: [
-                  Text(
-                    'Real-time fleet tracking, timeline audit flow, compliance expiries, and operational expense '
-                    'analytics',
-                    style: AppFonts.panel(size: 13, color: c.textMuted),
-                  ),
-                  const SizedBox(height: 12),
                   if (alerts != null && alerts.totalCriticalAlerts > 0) _AlertBanner(stats: alerts),
                   Align(
                     alignment: Alignment.centerLeft,

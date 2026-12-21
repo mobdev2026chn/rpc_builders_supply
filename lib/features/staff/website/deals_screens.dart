@@ -197,10 +197,10 @@ class _WebsiteDealsScreenState extends State<WebsiteDealsScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
         children: [
-          Text(
-            '${_plural(live.length, 'product')} featured — shown on the Home page carousel ribbon.',
-            style: AppFonts.panel(size: 13, color: c.textMuted),
-          ),
+          // Text(
+          //   '${_plural(live.length, 'product')} featured — shown on the Home page carousel ribbon.',
+          //   style: AppFonts.panel(size: 13, color: c.textMuted),
+          // ),
           if (_error.isNotEmpty) ...[
             const SizedBox(height: 12),
             _ErrorBanner(message: _error, onClose: () => setState(() => _error = '')),

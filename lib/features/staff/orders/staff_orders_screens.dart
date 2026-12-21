@@ -217,7 +217,7 @@ flexibleSpace: const AppBarSkyline(),
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 32),
                   children: [
-                    if (viewer.isAdmin || viewer.isDispatch || viewer.isVendorPortal)
+                    if (viewer.isAdmin || viewer.isDispatch || viewer.isVendorPortal) ...[
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,
@@ -229,10 +229,8 @@ flexibleSpace: const AppBarSkyline(),
                             Pill('Vendor Portal: Assigned Orders Only', color: c.action, dense: true),
                         ],
                       ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4, bottom: 10),
-                      child: Text(viewer.subtitle, style: AppFonts.panel(size: 12.5, color: c.textMuted)),
-                    ),
+                      const SizedBox(height: 10),
+                    ],
                     PanelSearchField(
                       key: ValueKey(_searchKey),
                       hint: 'Search by customer, product, order #, phone...',

@@ -302,8 +302,6 @@ Map<String, String> allocationLeadsQuery(
 
 // ─── Page ────────────────────────────────────────────────────────────────────
 
-const _pageSubtitle = 'Configure automatic district-based round-robin lead routing for Indiamart and Website.';
-
 class LeadRulesScreen extends StatefulWidget {
   const LeadRulesScreen({super.key, this.initialTab = 0});
 
@@ -491,7 +489,6 @@ class _RulesTabState extends State<_RulesTab> with AutomaticKeepAliveClientMixin
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 96),
         children: [
-          const PageSubtitle(_pageSubtitle),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
             child: PanelSearchField(
@@ -1607,7 +1604,6 @@ class _AllocationTabState extends State<AllocationTab> with AutomaticKeepAliveCl
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 32),
         children: [
-          const PageSubtitle(_pageSubtitle),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
             child: PanelSearchField(

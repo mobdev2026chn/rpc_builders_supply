@@ -194,11 +194,6 @@ class _ConfigurationsTabState extends State<ConfigurationsTab> with AutomaticKee
           'System Configurations & Workflows',
           style: AppFonts.panel(size: 18, weight: FontWeight.w700, color: c.textPrimary),
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Customize CRM lead routing, scoring algorithms, thresholds, and operational rules',
-          style: AppFonts.panel(size: 12.5, height: 1.4, color: c.textMuted),
-        ),
         const SizedBox(height: 10),
         Row(
           children: [

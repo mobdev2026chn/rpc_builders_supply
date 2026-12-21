@@ -53,21 +53,14 @@ String rupees(num v) => '₹${Fmt.number(v)}';
 
 /// Page title + description block (the web page header).
 class PlanningHeader extends StatelessWidget {
-  const PlanningHeader(this.title, this.description, {super.key});
+  const PlanningHeader(this.title, [this.description = '', Key? key]) : super(key: key);
   final String title;
   final String description;
 
   @override
   Widget build(BuildContext context) {
     final c = context.panel;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: AppFonts.panel(size: 18, weight: FontWeight.w800, color: c.textPrimary)),
-        const SizedBox(height: 4),
-        Text(description, style: AppFonts.panel(size: 12.5, color: c.textMuted, height: 1.4)),
-      ],
-    );
+    return Text(title, style: AppFonts.panel(size: 18, weight: FontWeight.w800, color: c.textPrimary));
   }
 }
 

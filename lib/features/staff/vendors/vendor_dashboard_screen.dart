@@ -260,7 +260,6 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
   }
 
   Widget _content(bool isSuperAdmin, Json? user) {
-    final c = context.panel;
     final stats = VendorDashboardStats(
       vendors: _vendors!,
       orders: _orders,
@@ -272,11 +271,6 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
       children: [
-        Text(
-          'Overview of total vendors, active/inactive/blocked status, and current vendor orders.',
-          style: AppFonts.panel(size: 12.5, color: c.textMuted),
-        ),
-        const SizedBox(height: 10),
         Align(
           alignment: Alignment.centerLeft,
           child: DatePresetButton(

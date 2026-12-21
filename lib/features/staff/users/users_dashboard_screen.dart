@@ -189,11 +189,6 @@ class _UsersDashboardScreenState extends State<UsersDashboardScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
       children: [
-        Text(
-          'Overview of system administrators, security roles, access permissions and active logins.',
-          style: AppFonts.panel(size: 12, height: 1.4, color: c.textMuted),
-        ),
-        const SizedBox(height: 12),
         FilledButton.icon(
           style: FilledButton.styleFrom(
             backgroundColor: _orange,

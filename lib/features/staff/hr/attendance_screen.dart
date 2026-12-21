@@ -240,10 +240,6 @@ flexibleSpace: const AppBarSkyline(),
                 loading: _fetching,
                 onRefresh: _load,
                 header: [
-                  Text(
-                    'Punch In → Break → Punch Out — daily attendance that feeds directly into payroll calculation.',
-                    style: AppFonts.panel(size: 12.5, color: c.textMuted),
-                  ),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: OutlinedButton.icon(

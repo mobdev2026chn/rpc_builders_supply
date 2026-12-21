@@ -60,7 +60,8 @@ final _leads = <Json>[
   {
     '_id': 'l2',
     'leadId': 'LD-0002',
-    'customerName': 'A very long customer name that should be truncated gracefully on small screens',
+    'customerName':
+        'A very long customer name that should be truncated gracefully on small screens',
     'mobile': '9123456780',
     'district': 'Chennai',
     'address': 'WhatsApp (Address to be collected)',
@@ -103,7 +104,11 @@ final _customers = <Json>[
     'assignedTo': 'Priya Sales',
     'createdAt': _iso(const Duration(days: 1)),
     'activityLogs': [
-      {'action': 'Lead Created', 'performedBy': 'System', 'timestamp': _iso(const Duration(days: 6))},
+      {
+        'action': 'Lead Created',
+        'performedBy': 'System',
+        'timestamp': _iso(const Duration(days: 6)),
+      },
       {
         'action': 'Converted from Lead',
         'description': 'Lead "LD-0000" converted to customer',
@@ -121,7 +126,8 @@ class _FakeCrmRepository extends CrmCoreRepository {
   Future<List<CrmLead>> leads() async => _leads.map(CrmLead.new).toList();
 
   @override
-  Future<CrmLead> lead(String id) async => CrmLead(_leads.firstWhere((l) => l['_id'] == id));
+  Future<CrmLead> lead(String id) async =>
+      CrmLead(_leads.firstWhere((l) => l['_id'] == id));
 
   @override
   Future<String> nextLeadId() async => 'LD-0004';
@@ -141,7 +147,12 @@ class _FakeCrmRepository extends CrmCoreRepository {
 
   @override
   Future<List<Json>> vendors({String? pincode}) async => [
-    {'_id': 'v1', 'companyName': 'Kovai Cement Traders', 'district': 'Coimbatore', 'status': 'active'},
+    {
+      '_id': 'v1',
+      'companyName': 'Kovai Cement Traders',
+      'district': 'Coimbatore',
+      'status': 'active',
+    },
   ];
 
   @override
@@ -152,7 +163,12 @@ class _FakeCrmRepository extends CrmCoreRepository {
 
   @override
   Future<List<Json>> orders() async => [
-    {'_id': 'o1', 'leadId': 'LD-0003', 'totalAmount': 125000, 'createdAt': _iso(const Duration(hours: 1))},
+    {
+      '_id': 'o1',
+      'leadId': 'LD-0003',
+      'totalAmount': 125000,
+      'createdAt': _iso(const Duration(hours: 1)),
+    },
   ];
 
   @override
@@ -173,14 +189,29 @@ class _FakeCrmRepository extends CrmCoreRepository {
 
   @override
   Future<List<CrmAgent>> agents() async => [
-    CrmAgent({'_id': 'a1', 'agentId': 'AG-01', 'agentName': 'Kumar Agent', 'status': 'active'}),
+    CrmAgent({
+      '_id': 'a1',
+      'agentId': 'AG-01',
+      'agentName': 'Kumar Agent',
+      'status': 'active',
+    }),
   ];
 
   /// GET /users — the Add Lead "Assigned Staff" source.
   @override
   Future<List<Json>> users() async => [
-    {'_id': 's1', 'fullName': 'Priya Sales', 'email': 'priya@rpc.com', 'designation': 'Sales and Purchase'},
-    {'_id': 's2', 'fullName': 'Ravi Sales', 'email': 'ravi@rpc.com', 'designation': 'Sales and Purchase'},
+    {
+      '_id': 's1',
+      'fullName': 'Priya Sales',
+      'email': 'priya@rpc.com',
+      'designation': 'Sales and Purchase',
+    },
+    {
+      '_id': 's2',
+      'fullName': 'Ravi Sales',
+      'email': 'ravi@rpc.com',
+      'designation': 'Sales and Purchase',
+    },
   ];
 
   @override
@@ -194,7 +225,10 @@ class _FakeCrmRepository extends CrmCoreRepository {
   ];
 
   @override
-  Future<ActivitiesResult> activities({String? scope, bool withCompanies = true}) async => ActivitiesResult([
+  Future<ActivitiesResult> activities({
+    String? scope,
+    bool withCompanies = true,
+  }) async => ActivitiesResult([
     CrmActivity({
       '_id': 'r1',
       'activityType': 'reminder',
@@ -217,14 +251,37 @@ class _FakeCrmRepository extends CrmCoreRepository {
       'notes': 'Discussed cement prices',
       'status': 'Completed',
       'date': '2026-12-01 10:30',
-      'lead': {'_id': 'l1', 'leadId': 'LD-0001', 'customerName': 'Sathish Constructions'},
+      'lead': {
+        '_id': 'l1',
+        'leadId': 'LD-0001',
+        'customerName': 'Sathish Constructions',
+      },
     }),
   ]);
 
   @override
+  Future<void> updateTask(
+    String targetType,
+    String parentId,
+    String taskId,
+    Json body, {
+    bool followup = false,
+  }) async {}
+
+  @override
   Future<List<Json>> ruleUsers() async => [
-    {'_id': 's1', 'fullName': 'Priya Sales', 'email': 'priya@rpc.com', 'designation': 'Sales and Purchase'},
-    {'_id': 's2', 'fullName': 'Ravi Sales', 'email': 'ravi@rpc.com', 'designation': 'Sales and Purchase'},
+    {
+      '_id': 's1',
+      'fullName': 'Priya Sales',
+      'email': 'priya@rpc.com',
+      'designation': 'Sales and Purchase',
+    },
+    {
+      '_id': 's2',
+      'fullName': 'Ravi Sales',
+      'email': 'ravi@rpc.com',
+      'designation': 'Sales and Purchase',
+    },
   ];
 
   @override
@@ -260,7 +317,14 @@ class _FakeCrmRepository extends CrmCoreRepository {
       'yesterdayCount': 4,
     },
     'users': [
-      {'userId': 's1', 'userName': 'Priya Sales', 'total': 3, 'indiamart': 2, 'website': 1, 'manual': 0},
+      {
+        'userId': 's1',
+        'userName': 'Priya Sales',
+        'total': 3,
+        'indiamart': 2,
+        'website': 1,
+        'manual': 0,
+      },
     ],
   });
 }
@@ -299,7 +363,9 @@ Future<void> _pump(WidgetTester tester, Widget screen) async {
         Provider<CrmCoreRepository>.value(value: _FakeCrmRepository()),
         Provider<StaffRepository>.value(value: staffRepo),
         ChangeNotifierProvider(create: (_) => ThemeController()),
-        ChangeNotifierProvider(create: (_) => NotificationCenter(auth, staffRepo)),
+        ChangeNotifierProvider(
+          create: (_) => NotificationCenter(auth, staffRepo),
+        ),
       ],
       child: MaterialApp(theme: AppTheme.panel(dark: false), home: screen),
     ),
@@ -312,7 +378,9 @@ Future<void> _pump(WidgetTester tester, Widget screen) async {
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
-  testWidgets('Lead Management list shows web KPIs, filters and lead cards', (tester) async {
+  testWidgets('Lead Management list shows web KPIs, filters and lead cards', (
+    tester,
+  ) async {
     await _pump(tester, const LeadsListScreen());
 
     expect(find.text('Lead Management'), findsWidgets);
@@ -324,7 +392,10 @@ void main() {
       'All Types',
     ]) {
       expect(
-        find.byWidgetPredicate((w) => w is Text && (w.data ?? '').toUpperCase() == label.toUpperCase()),
+        find.byWidgetPredicate(
+          (w) =>
+              w is Text && (w.data ?? '').toUpperCase() == label.toUpperCase(),
+        ),
         findsWidgets,
         reason: label,
       );
@@ -338,26 +409,41 @@ void main() {
     for (final label in ['Table', 'Card', 'Kanban']) {
       expect(find.text(label), findsWidgets, reason: label);
     }
-    for (final label in ['Deleted History', 'Inactivity: 30d', 'Import', 'Export', 'Add Lead']) {
+    for (final label in [
+      'Deleted History',
+      'Inactivity: 30d',
+      'Import',
+      'Export',
+      'Add Lead',
+    ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     // The filter bar scrolls sideways; its chips are built lazily.
-    final filterBar = find.descendant(of: find.byType(FilterChipRow), matching: find.byType(Scrollable));
+    final filterBar = find.descendant(
+      of: find.byType(FilterChipRow),
+      matching: find.byType(Scrollable),
+    );
     for (final label in [
       'All Status',
       'All Staff Assignment',
       'All Assigned Users',
-      'From Date – To Date',
       'Reset',
     ]) {
-      await tester.dragUntilVisible(find.text(label), filterBar, const Offset(-120, 0));
+      await tester.dragUntilVisible(
+        find.text(label),
+        filterBar,
+        const Offset(-120, 0),
+      );
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    expect(find.text('From Date – To Date'), findsOneWidget);
     expect(find.text('Clear'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Lead Management table view renders the web columns', (tester) async {
+  testWidgets('Lead Management table view renders the web columns', (
+    tester,
+  ) async {
     await _pump(tester, const LeadsListScreen(initialQuery: {'view': 'table'}));
     // Each row is a tile with only the web columns; the Lead ID sorter sits on top.
     expect(find.text('Lead ID'), findsOneWidget);
@@ -367,15 +453,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Lead Management kanban view groups leads by type', (tester) async {
-    await _pump(tester, const LeadsListScreen(initialQuery: {'view': 'kanban'}));
+  testWidgets('Lead Management kanban view groups leads by type', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const LeadsListScreen(initialQuery: {'view': 'kanban'}),
+    );
     expect(find.text('Sathish Constructions'), findsOneWidget);
     expect(find.textContaining('Existing'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Lead Management calendar view shows the month and legend', (tester) async {
-    await _pump(tester, const LeadsListScreen(initialQuery: {'view': 'calendar'}));
+  testWidgets('Lead Management calendar view shows the month and legend', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const LeadsListScreen(initialQuery: {'view': 'calendar'}),
+    );
     expect(find.text('🎉 Birthday (DOB)'), findsOneWidget);
     expect(find.text('Month'), findsOneWidget);
     expect(find.text('Year'), findsOneWidget);
@@ -384,19 +480,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Lead import screen shows the template and file steps', (tester) async {
+  testWidgets('Lead import screen shows the template and file steps', (
+    tester,
+  ) async {
     await _pump(tester, const LeadsImportScreen());
     expect(find.text('Import Leads'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('CRM & Sales dashboard renders KPIs and pipeline', (tester) async {
+  testWidgets('CRM & Sales dashboard renders KPIs and pipeline', (
+    tester,
+  ) async {
     await _pump(tester, const CrmDashboardScreen());
 
     expect(find.text('CRM & Sales Dashboard'), findsWidgets);
-    for (final label in ['Lead Count', 'Customer Count', 'Company Count', 'RFQ Count', 'Contact Count', 'Agent Count']) {
+    for (final label in [
+      'Lead Count',
+      'Customer Count',
+      'Company Count',
+      'RFQ Count',
+      'Contact Count',
+      'Agent Count',
+    ]) {
       expect(
-        find.byWidgetPredicate((w) => w is Text && (w.data ?? '').toUpperCase() == label.toUpperCase()),
+        find.byWidgetPredicate(
+          (w) =>
+              w is Text && (w.data ?? '').toUpperCase() == label.toUpperCase(),
+        ),
         findsWidgets,
         reason: label,
       );
@@ -412,6 +522,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'Activities toggle asks for confirmation before marking completed',
+    (tester) async {
+      await _pump(tester, const ActivitiesScreen());
+
+      final toggle = find.byTooltip('Mark as Completed').first;
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Mark as completed?'), findsOneWidget);
+      expect(find.text('Complete'), findsOneWidget);
+      expect(find.textContaining('marked as completed'), findsNothing);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Mark as completed?'), findsNothing);
+      expect(find.textContaining('marked as completed'), findsNothing);
+
+      await tester.tap(toggle);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Complete'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.textContaining('marked as completed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Lead assignment rules list a rule card', (tester) async {
     await _pump(tester, const LeadRulesScreen());
 
@@ -425,28 +568,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('User Lead Allocation tab shows the web KPIs and user rows', (tester) async {
+  testWidgets('User Lead Allocation tab shows the web KPIs and user rows', (
+    tester,
+  ) async {
     await _pump(tester, const LeadRulesScreen(initialTab: 1));
 
-    for (final label in ['Total Allocated', 'Manual Leads', 'Yesterday Assigned']) {
+    for (final label in [
+      'Total Allocated',
+      'Manual Leads',
+      'Yesterday Assigned',
+    ]) {
       expect(
-        find.byWidgetPredicate((w) => w is Text && (w.data ?? '').toUpperCase() == label.toUpperCase()),
+        find.byWidgetPredicate(
+          (w) =>
+              w is Text && (w.data ?? '').toUpperCase() == label.toUpperCase(),
+        ),
         findsOneWidget,
         reason: label,
       );
     }
-    expect(find.text('For ${DateFormat('dd MMM yyyy').format(DateTime.now())}'), findsOneWidget);
+    expect(
+      find.text('For ${DateFormat('dd MMM yyyy').format(DateTime.now())}'),
+      findsOneWidget,
+    );
     await tester.scrollUntilVisible(
       find.textContaining('Source Breakdown ('),
       300,
       scrollable: find.byType(Scrollable).last,
     );
-    await tester.scrollUntilVisible(find.text('1 user'), 300, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(
+      find.text('1 user'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Indiamart 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Leads history lists converted and inactive leads', (tester) async {
+  testWidgets('Leads history lists converted and inactive leads', (
+    tester,
+  ) async {
     await _pump(tester, const LeadsHistoryScreen());
 
     expect(find.text('Converted to Customer (1)'), findsOneWidget);
@@ -455,7 +616,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Lead detail renders the web overview cells and tabs', (tester) async {
+  testWidgets('Lead detail renders the web overview cells and tabs', (
+    tester,
+  ) async {
     await _pump(tester, const LeadDetailScreen(leadId: 'l1'));
 
     expect(find.text('Sathish Constructions'), findsWidgets);
@@ -463,7 +626,12 @@ void main() {
     expect(find.text('Qualified'), findsNothing);
     expect(find.text('Stage Pipeline'), findsNothing);
     expect(find.textContaining('Follow-ups'), findsNothing);
-    for (final label in ['Lead Created Date', 'Customer / Company Name', 'Lead Source', 'Assigned Staff']) {
+    for (final label in [
+      'Lead Created Date',
+      'Customer / Company Name',
+      'Lead Source',
+      'Assigned Staff',
+    ]) {
       expect(find.text(label), findsOneWidget);
     }
     expect(find.text('WEBSITE'), findsOneWidget);
@@ -473,7 +641,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Add Lead form shows the web fields and validates on submit', (tester) async {
+  testWidgets('Add Lead form shows the web fields and validates on submit', (
+    tester,
+  ) async {
     await _pump(tester, const LeadFormScreen());
 
     expect(find.text('Add Lead'), findsWidgets);
@@ -489,7 +659,10 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
-    expect(find.textContaining('Additional Contacts', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining('Additional Contacts', findRichText: true),
+      findsOneWidget,
+    );
     expect(find.text('Customer / Company Name'), findsNothing);
     expect(find.text('Construction Stage *'), findsNothing);
     expect(find.text('Select category first'), findsOneWidget);
@@ -509,49 +682,66 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Add Lead: Live Marketing shows stage, rating and site photo; Company needs a company', (tester) async {
-    await _pump(tester, const LeadFormScreen());
-    Future<void> settle() async {
-      for (var i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
+  testWidgets(
+    'Add Lead: Live Marketing shows stage, rating and site photo; Company needs a company',
+    (tester) async {
+      await _pump(tester, const LeadFormScreen());
+      Future<void> settle() async {
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
       }
-    }
 
-    // The field around a label (the floating label itself takes no taps).
-    Finder field(String label) =>
-        find.ancestor(of: find.text(label), matching: find.byType(InputDecorator)).first;
+      // The field around a label (the floating label itself takes no taps).
+      Finder field(String label) => find
+          .ancestor(of: find.text(label), matching: find.byType(InputDecorator))
+          .first;
 
-    await tester.tap(field('Lead Source *'));
-    await settle();
-    await tester.tap(find.descendant(of: find.byType(ListTile), matching: find.text('Live Marketing')));
-    await settle();
-    expect(find.text('Construction Stage *'), findsOneWidget);
-    expect(find.text('Rating'), findsOneWidget);
-    expect(find.text('Site Photo *'), findsOneWidget);
+      await tester.tap(field('Lead Source *'));
+      await settle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ListTile),
+          matching: find.text('Live Marketing'),
+        ),
+      );
+      await settle();
+      expect(find.text('Construction Stage *'), findsOneWidget);
+      expect(find.text('Rating'), findsOneWidget);
+      expect(find.text('Site Photo *'), findsOneWidget);
 
-    await tester.ensureVisible(field('Customer Category *'));
-    await tester.tap(field('Customer Category *'));
-    await settle();
-    await tester.tap(find.text('Company').last);
-    await settle();
-    expect(find.text('Company Name *'), findsOneWidget);
+      await tester.ensureVisible(field('Customer Category *'));
+      await tester.tap(field('Customer Category *'));
+      await settle();
+      await tester.tap(find.text('Company').last);
+      await settle();
+      expect(find.text('Company Name *'), findsOneWidget);
 
-    await tester.tap(find.text('Save Lead'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Please select construction stage'), findsOneWidget);
-    expect(find.text('Site photo is required for Live Marketing'), findsOneWidget);
-    expect(find.text('Please select a company name'), findsOneWidget);
+      await tester.tap(find.text('Save Lead'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Please select construction stage'), findsOneWidget);
+      expect(
+        find.text('Site photo is required for Live Marketing'),
+        findsOneWidget,
+      );
+      expect(find.text('Please select a company name'), findsOneWidget);
 
-    // Company Name lists "Name (companyId)".
-    await tester.ensureVisible(field('Company Name *'));
-    await tester.tap(field('Company Name *'));
-    await settle();
-    await tester.tap(find.descendant(of: find.byType(ListTile), matching: find.text('Kovai Builders (COM-001)')));
-    await settle();
-    expect(find.text('Kovai Builders (COM-001)'), findsOneWidget);
-    expect(find.text('Please select a company name'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+      // Company Name lists "Name (companyId)".
+      await tester.ensureVisible(field('Company Name *'));
+      await tester.tap(field('Company Name *'));
+      await settle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ListTile),
+          matching: find.text('Kovai Builders (COM-001)'),
+        ),
+      );
+      await settle();
+      expect(find.text('Kovai Builders (COM-001)'), findsOneWidget);
+      expect(find.text('Please select a company name'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Edit Lead form pre-fills the lead', (tester) async {
     await _pump(tester, const LeadFormScreen(leadId: 'l1'));
@@ -573,69 +763,134 @@ void main() {
     ),
   );
 
-  testWidgets('CRM bar rows open the web bar tooltip (category over "N Count") on tap', (tester) async {
-    await tester.pumpWidget(
-      chartHost(
-        const BarRows(data: [BarDatum('Qualified', 4, Colors.blue), BarDatum('Negotiation', 2, Colors.orange)]),
-      ),
-    );
-    await tester.pump(const Duration(seconds: 1));
-    // The value stays written on every row.
-    expect(find.text('4'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
-    expect(find.textContaining('Count', findRichText: true), findsNothing);
+  testWidgets(
+    'CRM bar rows open the web bar tooltip (category over "N Count") on tap',
+    (tester) async {
+      await tester.pumpWidget(
+        chartHost(
+          const BarRows(
+            data: [
+              BarDatum('Qualified', 4, Colors.blue),
+              BarDatum('Negotiation', 2, Colors.orange),
+            ],
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      // The value stays written on every row.
+      expect(find.text('4'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.textContaining('Count', findRichText: true), findsNothing);
 
-    await tester.tap(find.text('Negotiation'));
+      await tester.tap(find.text('Negotiation'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.textContaining('Negotiation', findRichText: true),
+        findsWidgets,
+      );
+      expect(find.textContaining('2  Count', findRichText: true), findsWidgets);
+      expect(find.textContaining('4  Count', findRichText: true), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'CRM donut legend shows each count and share; a tapped slice shows in the middle',
+    (tester) async {
+      await tester.pumpWidget(
+        chartHost(
+          const DonutChart(
+            data: [
+              BarDatum('Website', 3, Colors.blue),
+              BarDatum('Indiamart', 1, Colors.orange),
+            ],
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('75%'), findsOneWidget);
+      expect(find.text('25%'), findsOneWidget);
+      expect(find.text('75.0%'), findsNothing);
+
+      final c = tester.getCenter(find.byType(InteractiveDonut));
+      // 3 o'clock on the ring is inside "Website" (the first 75%).
+      await tester.tapAt(c + const Offset(55, 0));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('75.0%'), findsOneWidget);
+      expect(find.text('Website'), findsNWidgets(2));
+      expect(find.text('3'), findsNWidgets(2));
+
+      // Tapping a legend row picks its slice.
+      await tester.tap(find.text('Indiamart'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('25.0%'), findsOneWidget);
+      expect(find.text('75.0%'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Leads Allocated Per User is a column chart with a full-name tooltip',
+    (tester) async {
+      await _pump(tester, const LeadRulesScreen(initialTab: 1));
+      final chart = find.byType(CartesianChart);
+      await tester.scrollUntilVisible(
+        chart,
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(ChartTipCard), findsNothing);
+
+      await tester.tapAt(tester.getRect(chart).center);
+      await tester.pump();
+      final tip = find.byType(ChartTipCard);
+      expect(tip, findsOneWidget);
+      expect(
+        find.descendant(of: tip, matching: find.text('Priya Sales')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: tip, matching: find.text('3')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: tip, matching: find.text('Allocated Leads')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Lead Management date range filter opens a compact dialog', (
+    tester,
+  ) async {
+    await _pump(tester, const LeadsListScreen());
+    final chip = find.text('From Date – To Date');
+    final leadId = find.text('Lead ID');
+    expect(tester.getCenter(chip).dx, greaterThan(tester.getCenter(leadId).dx));
+    await tester.ensureVisible(chip);
+    await tester.pump();
+    await tester.tap(chip);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('Negotiation', findRichText: true), findsWidgets);
-    expect(find.textContaining('2  Count', findRichText: true), findsWidgets);
-    expect(find.textContaining('4  Count', findRichText: true), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 
-  testWidgets('CRM donut legend shows each count and share; a tapped slice shows in the middle', (tester) async {
-    await tester.pumpWidget(
-      chartHost(
-        const DonutChart(data: [BarDatum('Website', 3, Colors.blue), BarDatum('Indiamart', 1, Colors.orange)]),
-      ),
-    );
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('3'), findsOneWidget);
-    expect(find.text('75%'), findsOneWidget);
-    expect(find.text('25%'), findsOneWidget);
-    expect(find.text('75.0%'), findsNothing);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byType(DateRangePickerDialog), findsNothing);
+    expect(find.text('Last 7 Days'), findsOneWidget);
+    expect(find.text('From Date'), findsOneWidget);
+    expect(find.text('To Date'), findsOneWidget);
 
-    final c = tester.getCenter(find.byType(InteractiveDonut));
-    // 3 o'clock on the ring is inside "Website" (the first 75%).
-    await tester.tapAt(c + const Offset(55, 0));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('75.0%'), findsOneWidget);
-    expect(find.text('Website'), findsNWidgets(2));
-    expect(find.text('3'), findsNWidgets(2));
-
-    // Tapping a legend row picks its slice.
-    await tester.tap(find.text('Indiamart'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('25.0%'), findsOneWidget);
-    expect(find.text('75.0%'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Leads Allocated Per User is a column chart with a full-name tooltip', (tester) async {
-    await _pump(tester, const LeadRulesScreen(initialTab: 1));
-    final chart = find.byType(CartesianChart);
-    await tester.scrollUntilVisible(chart, 300, scrollable: find.byType(Scrollable).last);
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(ChartTipCard), findsNothing);
-
-    await tester.tapAt(tester.getRect(chart).center);
+    await tester.tap(find.text('Today'));
     await tester.pump();
-    final tip = find.byType(ChartTipCard);
-    expect(tip, findsOneWidget);
-    expect(find.descendant(of: tip, matching: find.text('Priya Sales')), findsOneWidget);
-    expect(find.descendant(of: tip, matching: find.text('3')), findsOneWidget);
-    expect(find.descendant(of: tip, matching: find.text('Allocated Leads')), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('From Date – To Date'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

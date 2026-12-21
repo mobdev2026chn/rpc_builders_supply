@@ -132,6 +132,7 @@ class LeadsTableView extends StatelessWidget {
     required this.idDescending,
     required this.onSortId,
     this.onActivate,
+    this.trailing,
   });
 
   final List<CrmLead> rows;
@@ -142,6 +143,7 @@ class LeadsTableView extends StatelessWidget {
   final bool? idDescending;
   final VoidCallback onSortId;
   final ValueChanged<CrmLead>? onActivate;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -149,19 +151,26 @@ class LeadsTableView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // The Lead ID column sorter (descend → ascend → off).
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: onSortId,
-            icon: Icon(
-              idDescending == null
-                  ? Icons.unfold_more_rounded
-                  : (idDescending! ? Icons.arrow_downward : Icons.arrow_upward),
-              size: 15,
+        // The Lead ID column sorter (descend → ascend → off) + right-side filter.
+        Row(
+          children: [
+            TextButton.icon(
+              onPressed: onSortId,
+              icon: Icon(
+                idDescending == null
+                    ? Icons.unfold_more_rounded
+                    : (idDescending! ? Icons.arrow_downward : Icons.arrow_upward),
+                size: 15,
+              ),
+              label: const Text('Lead ID'),
             ),
-            label: const Text('Lead ID'),
-          ),
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(alignment: Alignment.centerRight, child: trailing!),
+              ),
+            ],
+          ],
         ),
         if (rows.isEmpty)
           Padding(

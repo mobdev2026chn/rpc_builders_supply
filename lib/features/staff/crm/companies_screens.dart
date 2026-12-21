@@ -292,21 +292,8 @@ class _CompaniesListScreenState extends State<CompaniesListScreen> {
       title: 'Companies',
       child: Scaffold(
         appBar: AppBar(
-          title: LiveTitle(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Companies'),
-                Text(
-                  'Manage B2B enterprise accounts, plants & transactions',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppFonts.panel(size: 11, color: c.textMuted),
-                ),
-              ],
-            ),
-          ),
-flexibleSpace: const AppBarSkyline(),
+          title: const LiveTitle(Text('Companies')),
+          flexibleSpace: const AppBarSkyline(),
           actions: [
             IconButton(
               tooltip: 'Refresh',

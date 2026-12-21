@@ -544,14 +544,37 @@ class NotificationBell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final unread = context.select<NotificationCenter, int>((n) => n.unread);
+    final c = context.panel;
+    final label = unread > 99 ? '99+' : '$unread';
     return IconButton(
       tooltip: 'Notifications',
       onPressed: () => context.push('/staff/notifications'),
-      icon: Badge(
-        isLabelVisible: unread > 0,
-        backgroundColor: context.panel.action,
-        label: Text(unread > 99 ? '99+' : '$unread'),
-        child: const Icon(Icons.notifications_none_rounded),
+      padding: EdgeInsets.only(left: 8, right: unread > 0 ? 14 : 8),
+      constraints: const BoxConstraints(minWidth: 42, minHeight: 42),
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          const Icon(Icons.notifications_none_rounded, size: 24),
+          if (unread > 0)
+            Positioned(
+              top: -5,
+              right: unread > 99 ? -12 : (unread > 9 ? -9 : -6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: c.action,
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: c.bgCard, width: 1.5),
+                ),
+                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                alignment: Alignment.center,
+                child: Text(
+                  label,
+                  style: AppFonts.panel(size: 9.5, weight: FontWeight.w700, color: Colors.white, height: 1.1),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -565,6 +588,7 @@ class ThemeToggleButton extends StatelessWidget {
     final dark = context.watch<ThemeController>().isDark;
     return IconButton(
       tooltip: dark ? 'Light mode' : 'Dark mode',
+      constraints: const BoxConstraints(minWidth: 40, minHeight: 42),
       // The new theme spreads out from this button.
       onPressed: () => ThemeReveal.change(context, () => context.read<ThemeController>().toggle()),
       // Sun and moon spin into each other.
@@ -1134,6 +1158,270 @@ class _DrawerModuleState extends State<_DrawerModule> {
           style: AppFonts.panel(size: 14, weight: FontWeight.w600, color: open ? c.primary : c.textPrimary),
         ),
         children: [for (final child in module.children) widget.childBuilder(child)],
+      ),
+    );
+  }
+}
+
+/// Result returned by [showCompactDateRangePicker].
+class CompactDateRangeResult {
+  const CompactDateRangeResult._({this.range, this.cleared = false});
+
+  /// User selected and applied [range].
+  const CompactDateRangeResult.picked(DateTimeRange range) : this._(range: range);
+
+  /// User cleared the existing date range filter.
+  const CompactDateRangeResult.clear() : this._(cleared: true);
+
+  final DateTimeRange? range;
+  final bool cleared;
+}
+
+/// Opens a small, simple dialog for picking a From/To date range without the
+/// full-screen Material `showDateRangePicker`.
+Future<CompactDateRangeResult?> showCompactDateRangePicker(
+  BuildContext context, {
+  required DateTime firstDate,
+  required DateTime lastDate,
+  DateTimeRange? initialRange,
+  String title = 'From Date – To Date',
+}) {
+  return showDialog<CompactDateRangeResult>(
+    context: context,
+    builder: (_) => _CompactDateRangeDialog(
+      firstDate: firstDate,
+      lastDate: lastDate,
+      initialRange: initialRange,
+      title: title,
+    ),
+  );
+}
+
+class _CompactDateRangeDialog extends StatefulWidget {
+  const _CompactDateRangeDialog({
+    required this.firstDate,
+    required this.lastDate,
+    required this.initialRange,
+    required this.title,
+  });
+
+  final DateTime firstDate;
+  final DateTime lastDate;
+  final DateTimeRange? initialRange;
+  final String title;
+
+  @override
+  State<_CompactDateRangeDialog> createState() => _CompactDateRangeDialogState();
+}
+
+class _CompactDateRangeDialogState extends State<_CompactDateRangeDialog> {
+  static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  late DateTime? _from = widget.initialRange == null ? null : _day(widget.initialRange!.start);
+  late DateTime? _to = widget.initialRange == null ? null : _day(widget.initialRange!.end);
+
+  DateTime get _min => _day(widget.firstDate);
+  DateTime get _max => _day(widget.lastDate);
+  bool get _canApply => _from != null && _to != null && !_to!.isBefore(_from!);
+
+  DateTime _clamp(DateTime d, DateTime min, DateTime max) {
+    if (d.isBefore(min)) return min;
+    if (d.isAfter(max)) return max;
+    return d;
+  }
+
+  bool _matchesRange(DateTime start, DateTime end) =>
+      _from != null && _to != null && _from == _day(start) && _to == _day(end);
+
+  void _applyPreset(DateTime start, DateTime end) {
+    final s = _clamp(_day(start), _min, _max);
+    final e = _clamp(_day(end), s, _max);
+    setState(() {
+      _from = s;
+      _to = e;
+    });
+  }
+
+  Future<void> _pickDate({required bool isFrom}) async {
+    final now = _day(DateTime.now());
+    final min = isFrom ? _min : (_from != null && _from!.isAfter(_min) ? _from! : _min);
+    final initial = _clamp((isFrom ? _from : _to) ?? _from ?? now, min, _max);
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: min,
+      lastDate: _max,
+      initialDate: initial,
+      helpText: isFrom ? 'Select from date' : 'Select to date',
+    );
+    if (picked == null || !mounted) return;
+    final day = _day(picked);
+    setState(() {
+      if (isFrom) {
+        _from = day;
+        if (_to != null && _to!.isBefore(day)) _to = null;
+      } else {
+        _to = day;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    final today = _day(DateTime.now());
+    final presets = [
+      ('Today', today, today),
+      ('Last 7 Days', today.subtract(const Duration(days: 6)), today),
+      ('This Month', DateTime(today.year, today.month), today),
+    ];
+
+    Widget dateBox(String label, DateTime? value, {required bool isFrom}) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppFonts.panel(size: 11.5, weight: FontWeight.w600, color: c.textSecondary)),
+          const SizedBox(height: 5),
+          InkWell(
+            onTap: () => _pickDate(isFrom: isFrom),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              decoration: BoxDecoration(
+                color: c.bgInput,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: value == null ? c.borderInput : c.actionBorder),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.calendar_today_outlined,
+                    size: 15,
+                    color: value == null ? c.textMuted : c.action,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      value == null ? 'Select' : Fmt.date(value),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppFonts.panel(
+                        size: 12.5,
+                        weight: value == null ? FontWeight.w500 : FontWeight.w600,
+                        color: value == null ? c.textMuted : c.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Dialog(
+      backgroundColor: c.bgCard,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: c.borderCard),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: AppFonts.panel(size: 15.5, weight: FontWeight.w700, color: c.textPrimary),
+                    ),
+                  ),
+                  if (_from != null || _to != null)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () {
+                        if (widget.initialRange != null) {
+                          Navigator.pop(context, const CompactDateRangeResult.clear());
+                        } else {
+                          setState(() {
+                            _from = null;
+                            _to = null;
+                          });
+                        }
+                      },
+                      child: const Text('Clear'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final p in presets)
+                    ChoiceChip(
+                      label: Text(p.$1),
+                      selected: _matchesRange(p.$2, p.$3),
+                      showCheckmark: false,
+                      visualDensity: VisualDensity.compact,
+                      selectedColor: c.actionSoft,
+                      side: BorderSide(color: _matchesRange(p.$2, p.$3) ? c.actionBorder : c.border),
+                      labelStyle: AppFonts.panel(
+                        size: 12,
+                        weight: _matchesRange(p.$2, p.$3) ? FontWeight.w700 : FontWeight.w500,
+                        color: _matchesRange(p.$2, p.$3) ? c.action : c.textSecondary,
+                      ),
+                      onSelected: (_) => _applyPreset(p.$2, p.$3),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  dateBox('From Date', _from, isFrom: true),
+                  const SizedBox(width: 10),
+                  dateBox('To Date', _to, isFrom: false),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.action,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    onPressed: _canApply
+                        ? () => Navigator.pop(
+                            context,
+                            CompactDateRangeResult.picked(DateTimeRange(start: _from!, end: _to!)),
+                          )
+                        : null,
+                    child: const Text('Apply'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

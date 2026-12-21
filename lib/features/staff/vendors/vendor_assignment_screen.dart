@@ -244,10 +244,6 @@ flexibleSpace: const AppBarSkyline(),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
         children: [
-          Text(
-            'Configure district and product category access rules for vendor visibility and auto-assignment.',
-            style: AppFonts.panel(size: 12.5, color: c.textMuted),
-          ),
           if (!superAdmin)
             NoticeBanner(
               icon: Icons.info_outline_rounded,

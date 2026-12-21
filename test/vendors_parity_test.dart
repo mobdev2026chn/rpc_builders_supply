@@ -611,7 +611,6 @@ void main() {
       final repo = await _pump(tester, const NotificationsScreen());
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Real-time system alerts and workflow updates'), findsOneWidget);
       expect(find.text('Credit limit change requested'), findsOneWidget);
       expect(find.text('Accept'), findsOneWidget); // super admin, pending credit approval
       expect(find.text('Decline'), findsOneWidget);

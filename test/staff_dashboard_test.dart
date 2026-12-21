@@ -13,6 +13,7 @@ import 'package:rpc_builders_supply/features/staff/home/staff_home_screen.dart';
 import 'package:rpc_builders_supply/features/staff/orders/orders_dashboard_screen.dart';
 import 'package:rpc_builders_supply/features/staff/widgets/chart_kit.dart'
     show CartesianChart, ChartTipCard, InteractiveDonut;
+import 'package:rpc_builders_supply/features/staff/widgets/staff_widgets.dart' show StaffAvatar;
 import 'package:rpc_builders_supply/state/auth_controller.dart';
 import 'package:rpc_builders_supply/state/notification_center.dart';
 import 'package:rpc_builders_supply/state/theme_controller.dart';
@@ -81,6 +82,8 @@ class _FakeStaffRepository extends StaffRepository {
   _FakeStaffRepository() : super(ApiClient());
 
   int totalLeads = 27;
+  int unread = 3;
+  List<Json>? recentActivities;
   Completer<void>? gate;
   int loads = 0;
   String? startDate;
@@ -93,8 +96,13 @@ class _FakeStaffRepository extends StaffRepository {
     this.endDate = endDate;
     if (gate != null) await gate!.future;
     final sp = _overview['salesPurchase'] as Map<String, dynamic>;
+    final sa = _overview['superAdminSummary'] as Map<String, dynamic>;
     return {
       ..._overview,
+      'superAdminSummary': {
+        ...sa,
+        if (recentActivities != null) 'recentActivity': recentActivities,
+      },
       'salesPurchase': {
         ...sp,
         'kpis': {...(sp['kpis'] as Map<String, dynamic>), 'totalLeads': totalLeads},
@@ -103,7 +111,7 @@ class _FakeStaffRepository extends StaffRepository {
   }
 
   @override
-  Future<int> unreadCount() async => 3;
+  Future<int> unreadCount() async => unread;
 }
 
 class _FakeAuth extends AuthController {
@@ -120,6 +128,8 @@ void main() {
   Future<_FakeStaffRepository> pumpDashboard(
     WidgetTester tester, {
     int totalLeads = 27,
+    int unread = 3,
+    List<Json>? recentActivities,
     Duration wait = const Duration(seconds: 2),
   }) async {
     tester.view.physicalSize = const Size(1080, 9000);
@@ -135,7 +145,10 @@ void main() {
       'roleName': 'SuperAdmin',
     });
     final api = ApiClient();
-    final repo = _FakeStaffRepository()..totalLeads = totalLeads;
+    final repo = _FakeStaffRepository()
+      ..totalLeads = totalLeads
+      ..unread = unread
+      ..recentActivities = recentActivities;
 
     await tester.pumpWidget(
       MultiProvider(
@@ -406,6 +419,60 @@ void main() {
     expect(find.text("Couldn't load dashboard data"), findsOneWidget);
     expect(find.text("The server didn't respond. Check your connection and try again."), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('greeting with wave emoji stays on a single line', (tester) async {
+    await pumpDashboard(tester);
+    final greetingFinder = find.textContaining('Super Admin 👋');
+    expect(greetingFinder, findsOneWidget);
+    final greetingText = tester.widget<Text>(greetingFinder);
+    expect(greetingText.maxLines, 1);
+    expect(find.ancestor(of: greetingFinder, matching: find.byType(FittedBox)), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('app bar 99+ notification badge stays clear of profile avatar', (tester) async {
+    await pumpDashboard(tester, unread: 150);
+    final badgeRect = tester.getRect(find.text('99+'));
+    final avatarRect = tester.getRect(find.byType(StaffAvatar));
+    final appBarRect = tester.getRect(find.byType(AppBar));
+    expect(badgeRect.right, lessThan(avatarRect.left));
+    expect(badgeRect.top, greaterThanOrEqualTo(appBarRect.top));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('recent activity caps box to 4 items and scrolls to show all', (tester) async {
+    final activities = [
+      for (var i = 1; i <= 8; i++)
+        {
+          'id': 'lead-$i',
+          'module': 'CRM Leads',
+          'customerName': 'Activity Lead $i',
+          'leadId': 'LD-000$i',
+          'description': 'Website Inquiry • Coimbatore • 987654321$i',
+          'badge': 'Untouched',
+          'badgeColor': 'orange',
+          'timestamp': DateTime.now().subtract(Duration(minutes: i * 5)).toIso8601String(),
+        },
+    ];
+    await pumpDashboard(tester, recentActivities: activities);
+
+    final listFinder = find.descendant(
+      of: find.byType(ConstrainedBox),
+      matching: find.byType(ListView),
+    ).last;
+    final boxRect = tester.getRect(listFinder);
+    expect(boxRect.height, lessThanOrEqualTo(305));
+    expect(find.text('Activity Lead 1 · #LD-0001'), findsOneWidget);
+    expect(find.text('Activity Lead 8 · #LD-0008'), findsNothing);
+
+    await tester.dragUntilVisible(
+      find.text('Activity Lead 8 · #LD-0008'),
+      listFinder,
+      const Offset(0, -150),
+    );
+    expect(find.text('Activity Lead 8 · #LD-0008'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 
