@@ -874,7 +874,7 @@ class _BecomeVendorScreenState extends State<BecomeVendorScreen> {
           'Vendor / Contact Person Name',
           _contactPerson,
           required: true,
-          hint: 'e.g. Mr. Ramesh Kumar',
+          hint: 'Enter your name',
           caps: TextCapitalization.words,
         ),
         _PickerField(

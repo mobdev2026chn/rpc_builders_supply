@@ -306,10 +306,10 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
           style: AppFonts.display(size: 22, weight: FontWeight.w700, color: WebColors.textPrimary),
         ),
         const SizedBox(height: 2),
-        Text(
-          'Manage your personal information, delivery location and login security.',
-          style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.4),
-        ),
+        // Text(
+        //   'Manage your personal information, delivery location and login security.',
+        //   style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.4),
+        // ),
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
@@ -411,10 +411,10 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
         onChanged: (v) => setState(() => _location = v ?? ''),
       ),
       const SizedBox(height: 4),
-      Text(
-        'Selecting your district configures regional delivery timelines and transport rate calculations.',
-        style: AppFonts.body(size: 11, color: WebColors.slate500, height: 1.4),
-      ),
+      // Text(
+      //   'Selecting your district configures regional delivery timelines and transport rate calculations.',
+      //   style: AppFonts.body(size: 11, color: WebColors.slate500, height: 1.4),
+      // ),
       const SizedBox(height: 14),
       const WebFieldLabel('Delivery Site Address / Landmark'),
       TextField(
@@ -428,10 +428,10 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
         ),
       ),
       const SizedBox(height: 14),
-      Text(
-        'Save whenever you update your contact or address.',
-        style: AppFonts.body(size: 11.5, color: WebColors.slate500),
-      ),
+      // Text(
+      //   'Save whenever you update your contact or address.',
+      //   style: AppFonts.body(size: 11.5, color: WebColors.slate500),
+      // ),
       const SizedBox(height: 8),
       ElevatedButton.icon(
         onPressed: _saving ? null : _saveProfile,

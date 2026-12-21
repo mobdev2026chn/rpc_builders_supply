@@ -198,8 +198,8 @@ class _BulkQuoteScreenState extends State<BulkQuoteScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          Text('Select products directly and get custom volume pricing with site delivery',
-              style: AppFonts.body(size: 13, color: WebColors.textSecondary)),
+          // Text('Select products directly and get custom volume pricing with site delivery',
+          //     style: AppFonts.body(size: 13, color: WebColors.textSecondary)),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(14),

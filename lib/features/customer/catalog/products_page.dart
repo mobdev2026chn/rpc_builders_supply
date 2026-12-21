@@ -183,10 +183,7 @@ class _ProductsPageState extends State<ProductsPage> {
                           style: AppFonts.display(size: 18, weight: FontWeight.w700, color: WebColors.textPrimary),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          'Select a category below to view matching products and filter by brand or specifications.',
-                          style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.4),
-                        ),
+                        
                       ],
                     ),
                   ),
@@ -298,10 +295,10 @@ class _NowBrowsing extends StatelessWidget {
                   style: AppFonts.display(size: 20, weight: FontWeight.w700, color: Colors.white, height: 1.2),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  'Certified construction materials & technical specifications',
-                  style: AppFonts.body(size: 12.5, color: const Color(0xFFCBD5E1), height: 1.4),
-                ),
+                // Text(
+                //   'Certified construction materials & technical specifications',
+                //   style: AppFonts.body(size: 12.5, color: const Color(0xFFCBD5E1), height: 1.4),
+                // ),
               ],
             ),
           ),
@@ -364,11 +361,11 @@ class _CalculatorStrip extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            'Calculate exact bags, tonnes, brass, lorry loads, or square footage for your site. Add direct to Quote '
-            'Request (RFQ) or Cart with verified Indian market standards.',
-            style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.45),
-          ),
+          // Text(
+          //   'Calculate exact bags, tonnes, brass, lorry loads, or square footage for your site. Add direct to Quote '
+          //   'Request (RFQ) or Cart with verified Indian market standards.',
+          //   style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.45),
+          // ),
           const SizedBox(height: 10),
           FilledButton.icon(
             onPressed: () => openMaterialCalculator(context),
