@@ -51,7 +51,7 @@ void main() {
               },
             ],
           },
-          {'module': 'hr', 'actions': actions(view: true)},
+          {'module': 'accounts', 'actions': actions(view: true)},
         ],
       },
     });
@@ -74,8 +74,8 @@ void main() {
     });
 
     test('designation caps modules even when the role grants them', () {
-      // HR is not in the Sales and Purchase designation scope.
-      expect(p.hasAccess('hr-management'), isFalse);
+      // Accounts is not in the Sales and Purchase designation scope.
+      expect(p.hasAccess('account-management'), isFalse);
     });
 
     test('dashboard is always viewable, never editable', () {
@@ -87,7 +87,10 @@ void main() {
       final groups = buildNavGroups(p);
       final crm = groups.expand((g) => g.modules).firstWhere((m) => m.key == ModuleKeys.crm);
       expect(crm.children.map((c) => c.key), ['leads', 'customer-rfq']);
-      expect(groups.expand((g) => g.modules).any((m) => m.key == ModuleKeys.hr), isFalse);
+      expect(groups.expand((g) => g.modules).any((m) => m.key == ModuleKeys.accounts), isFalse);
+      // HR attendance self-service shows for every staff user.
+      final hr = groups.expand((g) => g.modules).firstWhere((m) => m.key == ModuleKeys.hr);
+      expect(hr.children.map((c) => c.key), ['hr-attendance']);
       expect(groups.first.title, 'CRM & SALES');
     });
   });
@@ -145,5 +148,73 @@ void main() {
     expect(normalizeDesignation('hr'), 'HR');
     expect(normalizeDesignation('Super Admin'), 'SuperAdmin');
     expect(normalizeDesignation('  dispatch '), 'Dispatch');
+  });
+
+  group('HR (useAdminAuth.js + designationAccess.js)', () {
+    test('attendance self-service is open to every staff user, nothing more', () {
+      final p = Permissions.of(staff({'designation': 'Sales and Purchase', 'permissions': const []}));
+      expect(p.hasAccess('hr-management'), isTrue);
+      expect(p.hasAccess('hr-management', 'hr-attendance'), isTrue);
+      expect(p.canCreate('hr-management', 'hr-attendance'), isTrue);
+      expect(p.canUpdate('hr-management', 'hr-attendance'), isFalse);
+      expect(p.hasAccess('hr-management', 'hr-dashboard'), isFalse, reason: 'needs the role grant');
+      expect(p.hasAccess('hr-management', 'hr-staff'), isFalse);
+      // The HR menu shows Attendance only.
+      final hr = buildNavGroups(p).expand((g) => g.modules).firstWhere((m) => m.key == ModuleKeys.hr);
+      expect(hr.children.map((c) => c.key), ['hr-attendance']);
+    });
+
+    test('staff designations reach HR dashboard and requests only through their role', () {
+      final p = Permissions.of(staff({
+        'designation': 'Dispatch',
+        'permissions': [
+          {
+            'module': 'hr-management',
+            'actions': actions(view: true),
+            'submodules': [
+              {'key': 'hr-dashboard', 'actions': actions(view: true)},
+              {'key': 'hr-request', 'actions': actions(view: true, create: true)},
+              {'key': 'hr-assets', 'actions': actions(view: true)},
+            ],
+          },
+        ],
+      }));
+      expect(p.hasAccess('hr-management', 'hr-dashboard'), isTrue);
+      expect(p.canCreate('hr-management', 'hr-request'), isTrue);
+      expect(p.hasAccess('hr-management', 'hr-assets'), isFalse, reason: 'outside the Dispatch HR scope');
+    });
+
+    test('the HR designation scope is copied as is (hr-employees, not hr-staff)', () {
+      final p = Permissions.of(staff({
+        'designation': 'HR',
+        'permissions': [
+          {
+            'module': 'hr-management',
+            'actions': actions(view: true),
+            'submodules': [
+              {'key': 'hr-staff', 'actions': actions(view: true)},
+              {'key': 'hr-interviews', 'actions': actions(view: true)},
+              {'key': 'hr-request', 'actions': actions(view: true)},
+            ],
+          },
+        ],
+      }));
+      expect(p.hasAccess('hr-management', 'hr-interviews'), isTrue);
+      expect(p.hasAccess('hr-management', 'hr-staff'), isFalse);
+      expect(p.hasAccess('hr-management', 'hr-request'), isFalse);
+    });
+
+    test('super admin manages requests inside Attendance: no Request entry', () {
+      final p = Permissions.of(staff({'roleName': 'superadmin'}));
+      final hr = buildNavGroups(p).expand((g) => g.modules).firstWhere((m) => m.key == ModuleKeys.hr);
+      expect(hr.children.map((c) => c.key), [
+        'hr-dashboard',
+        'hr-staff',
+        'hr-interviews',
+        'hr-attendance',
+        'hr-assets',
+        'hr-settings',
+      ]);
+    });
   });
 }

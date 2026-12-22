@@ -59,27 +59,54 @@ Color webDesignationColor(String designation) => switch (designation) {
 
 /// `DESIGNATION_MODULE_MAPPING` — `null` means every module (Custom).
 const Map<String, List<String>?> _allowedModules = {
-  'Sales and Purchase': ['dashboard', 'crm-sales', 'order-management', 'vendor-management', 'notification-management'],
+  'Sales and Purchase': [
+    'dashboard',
+    'crm-sales',
+    'order-management',
+    'vendor-management',
+    'hr-management',
+    'notification-management',
+  ],
   'Vendor': ['dashboard', 'vendor-management', 'order-management', 'notification-management'],
   'Agent': ['dashboard', 'crm-sales', 'order-management', 'notification-management'],
-  'Dispatch': ['dashboard', 'order-management', 'vendor-management', 'notification-management'],
+  'Dispatch': ['dashboard', 'order-management', 'vendor-management', 'hr-management', 'notification-management'],
   'Accounts': [
     'dashboard',
     'account-management',
     'inventory-management',
     'vehicle-management-module-1',
+    'hr-management',
     'notification-management',
   ],
-  'Lab': ['dashboard', 'lab-module', 'notification-management'],
-  'Website': ['dashboard', 'website-management', 'notification-management'],
-  'Reports': ['document-management', 'reports', 'notification-management'],
-  'Planning': ['dashboard', 'planning-module', 'notification-management'],
+  'Lab': ['dashboard', 'lab-module', 'hr-management', 'notification-management'],
+  'Website': ['dashboard', 'website-management', 'hr-management', 'notification-management'],
+  'Reports': ['document-management', 'reports', 'hr-management', 'notification-management'],
+  'Planning': ['dashboard', 'planning-module', 'hr-management', 'notification-management'],
   'HR': ['hr-management', 'user-role-management', 'Settings', 'notification-management'],
   'Custom': null,
 };
 
+/// HR self-service pages every staff designation gets.
+const _hrSelfService = {'hr-management': ['hr-dashboard', 'hr-attendance', 'hr-request']};
+
 const Map<String, Map<String, List<String>>> _restrictedSubmodules = {
+  'Sales and Purchase': _hrSelfService,
+  'Dispatch': _hrSelfService,
+  'Accounts': _hrSelfService,
+  'Lab': _hrSelfService,
+  'Website': _hrSelfService,
+  'Reports': _hrSelfService,
+  'Planning': _hrSelfService,
   'HR': {
+    'hr-management': [
+      'hr-dashboard',
+      'hr-employees',
+      'hr-interviews',
+      'hr-attendance',
+      'hr-payroll',
+      'hr-assets',
+      'hr-settings',
+    ],
     'Settings': ['settings-integrations', 'settings-configurations', 'settings-invoice'],
   },
 };

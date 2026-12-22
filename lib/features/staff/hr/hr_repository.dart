@@ -6,14 +6,24 @@ import '../../../core/utils/json.dart';
 import '../../../core/utils/uploads.dart';
 import 'hr_models.dart';
 
-/// HR Management API (Frontend/src/store/api/hrApi.js):
-/// /hr/dashboard, /employees, /hr/attendance, /hr/payroll, /hr/incentives.
+/// HR Management API — the same endpoints the web panel calls
+/// (Frontend/src/store/api/employeeApi, interviewApi, attendanceApi,
+/// assetApi, hrsettingsapi):
 ///
-/// Mutations return the backend's `message` (or null) so screens can show
-/// the server's own wording, as the web toasts do.
+/// * `/hr/dashboard`
+/// * `/employees`, `/interviews`
+/// * `/attendance` (daily logs, punch, leaves, permissions, asset requests)
+/// * `/hr/assets` (master, requests, allocations, returns, damages & fines)
+/// * `/hr/settings` (branches, holidays, shift templates, custom options)
+///
+/// GETs return the unwrapped payload (`data`, `employees`, `interviews`).
+/// Mutations return the whole decoded body (`{success, message, data}`) so a
+/// screen can show the server's `message` (see [message]) and use `data`.
 class HrRepository {
-  HrRepository(this._api);
-  final ApiClient _api;
+  HrRepository(this.api);
+
+  /// Exposed so a screen file can add a call through an extension.
+  final ApiClient api;
 
   /// A provided repository (tests) or one over the app's [ApiClient].
   static HrRepository of(BuildContext context) {
@@ -24,147 +34,182 @@ class HrRepository {
     }
   }
 
-  static String? _message(dynamic res) {
-    final m = str(asJson(res), const ['message']);
+  /// The backend's `message` of a mutation response, or null.
+  static String? message(Json res) {
+    final m = str(res, const ['message']);
     return m.isEmpty ? null : m;
   }
 
   /// Drops nulls: the zod validators reject `null` for optional strings.
-  static Json _clean(Json body) => {
+  static Json clean(Json body) => {
     for (final e in body.entries)
       if (e.value != null) e.key: e.value,
   };
 
+  Future<List<Json>> _list(String path, [Map<String, dynamic>? query, List<String> keys = const []]) async =>
+      listFrom(await api.get(path, query: query), keys);
+
+  Future<Json> _object(String path, [List<String> keys = const []]) async =>
+      objectFrom(await api.get(path), keys);
+
+  Future<Json> _post(String path, [Object? body]) async => asJson(await api.post(path, body: body));
+  Future<Json> _put(String path, [Object? body]) async => asJson(await api.put(path, body: body));
+  Future<Json> _patch(String path, [Object? body]) async => asJson(await api.patch(path, body: body));
+  Future<Json> _delete(String path, [Object? body]) async => asJson(await api.delete(path, body: body));
+
+  /// POST multipart `file` → `{uid, name, url, key, mimeType, size}`
+  /// (controllers/hrUpload.controller.js).
+  Future<Json> _upload(String path, PickedUpload file) async {
+    final form = await buildFormData(const {}, files: {
+      'file': [file],
+    });
+    return objectFrom(await api.post(path, body: form), const ['file']);
+  }
+
   // ─── Dashboard ──────────────────────────────────────────────────────────────
 
-  Future<HrStats> stats() async => HrStats(objectFrom(await _api.get('/hr/dashboard/stats')));
+  /// GET /hr/dashboard/stats.
+  Future<Json> dashboardStats() => _object('/hr/dashboard/stats');
 
-  // ─── Employees / staff ──────────────────────────────────────────────────────
+  // ─── Employees (employeeApi) ────────────────────────────────────────────────
 
-  Future<List<Employee>> employees({String? department}) async => listFrom(
-    await _api.get('/employees', query: {'department': department}),
-    const ['employees'],
-  ).map(Employee.new).toList();
+  Future<List<Employee>> employees() async =>
+      (await _list('/employees', null, const ['employees'])).map(Employee.new).toList();
 
-  Future<Employee> employee(String id) async =>
-      Employee(objectFrom(await _api.get('/employees/$id'), const ['employee']));
+  Future<Employee> employee(String id) async => Employee(await _object('/employees/$id', const ['employee']));
 
-  /// POST /employees or PUT /employees/:id: multipart (field `employeephoto`)
-  /// when a photo is attached, JSON otherwise, as saveEmployee on the web.
-  /// JSON keeps `target: null` (clears the target); multipart skips nulls.
-  Future<String?> saveEmployee(Json body, {String? id, PickedUpload? photo}) async {
-    final Object payload = photo == null
-        ? {
-            for (final e in body.entries)
-              if (e.value != null || e.key == 'target') e.key: e.value,
-          }
-        : await buildFormData(
-            _clean(body),
-            files: {
-              'employeephoto': [photo],
-            },
-          );
-    final res = id == null || id.isEmpty
-        ? await _api.post('/employees', body: payload)
-        : await _api.put('/employees/$id', body: payload);
-    return _message(res);
-  }
+  /// GET /employees/next-id → `employeeId`.
+  Future<String> nextEmployeeId() async => str(asJson(await api.get('/employees/next-id')), const ['employeeId']);
 
-  Future<String?> toggleBankStatus(String id) async =>
-      _message(await _api.patch('/employees/$id/bank-status'));
+  /// GET /employees/:id/dependencies — what a delete would orphan.
+  Future<Json> employeeDependencies(String id) async => asJson(await api.get('/employees/$id/dependencies'));
 
-  Future<String?> deleteEmployee(String id) async => _message(await _api.delete('/employees/$id'));
+  Future<Json> uploadEmployeeFile(PickedUpload file) => _upload('/employees/upload', file);
 
-  // ─── Attendance ─────────────────────────────────────────────────────────────
+  Future<Json> createEmployee(Json body) => _post('/employees', body);
 
-  Future<List<AttendanceEntry>> attendance({String? date, String? month, String? employeeId}) async =>
-      listFrom(
-        await _api.get('/hr/attendance', query: {'date': date, 'month': month, 'employeeId': employeeId}),
-        const ['attendance', 'records'],
-      ).map(AttendanceEntry.new).toList();
+  Future<Json> updateEmployee(String id, Json body) => _put('/employees/$id', body);
 
-  /// GET /hr/attendance/summary-today?date= — totals for the chosen day.
-  Future<Json> attendanceSummary(String date) async =>
-      objectFrom(await _api.get('/hr/attendance/summary-today', query: {'date': date}), const ['summary']);
+  /// DELETE /employees/:id with `{targetEmployeeId}` (who inherits the
+  /// deleted employee's records). Left out when null: the validator rejects
+  /// `null`.
+  Future<Json> deleteEmployee(String id, {String? targetEmployeeId}) =>
+      _delete('/employees/$id', clean({'targetEmployeeId': targetEmployeeId}));
 
-  Future<String?> createAttendance(Json body) async =>
-      _message(await _api.post('/hr/attendance', body: _clean(body)));
+  // ─── Interviews (interviewApi) ──────────────────────────────────────────────
 
-  Future<String?> updateAttendance(String id, Json body) async =>
-      _message(await _api.put('/hr/attendance/$id', body: _clean(body)));
+  Future<List<Json>> interviews() => _list('/interviews', null, const ['interviews']);
 
-  Future<String?> bulkMarkAttendance(
-    String date, {
-    String status = 'Present',
-    String punchIn = defaultPunchIn,
-    String punchOut = defaultPunchOut,
-  }) async => _message(
-    await _api.post(
-      '/hr/attendance/bulk-mark',
-      body: {'date': date, 'status': status, 'punchIn': punchIn, 'punchOut': punchOut},
-    ),
-  );
+  Future<Json> interview(String id) => _object('/interviews/$id', const ['interview']);
 
-  Future<String?> deleteAttendance(String id) async => _message(await _api.delete('/hr/attendance/$id'));
+  /// GET /interviews/next-id → `candidateId`.
+  Future<String> nextCandidateId() async => str(asJson(await api.get('/interviews/next-id')), const ['candidateId']);
 
-  // ─── Payroll ────────────────────────────────────────────────────────────────
+  Future<Json> uploadInterviewFile(PickedUpload file) => _upload('/interviews/upload', file);
 
-  Future<List<PayrollEntry>> payroll({String? month, String? search}) async => listFrom(
-    await _api.get('/hr/payroll', query: {'month': month, 'search': search}),
-    const ['payroll', 'records'],
-  ).map(PayrollEntry.new).toList();
+  Future<Json> createInterview(Json body) => _post('/interviews', body);
 
-  Future<String?> createPayroll(Json body) async =>
-      _message(await _api.post('/hr/payroll', body: _clean(body)));
+  Future<Json> updateInterview(String id, Json body) => _put('/interviews/$id', body);
 
-  Future<String?> updatePayroll(String id, Json body) async =>
-      _message(await _api.put('/hr/payroll/$id', body: _clean(body)));
+  Future<Json> deleteInterview(String id) => _delete('/interviews/$id');
 
-  /// "Run Monthly Payroll": basic + allowances + approved incentives − PF/TDS
-  /// for every non-terminated employee (services/payroll.service.js).
-  Future<String?> generateMonthlyPayroll(String month) async =>
-      _message(await _api.post('/hr/payroll/generate-month', body: {'month': month}));
+  // ─── Attendance (attendanceApi) ─────────────────────────────────────────────
 
-  Future<String?> updatePayrollStatus(String id, String status, {Json? paymentDetails}) async => _message(
-    await _api.patch(
-      '/hr/payroll/$id/status',
-      body: {'status': status, 'paymentDetails': _clean(paymentDetails ?? const {})},
-    ),
-  );
+  /// GET /attendance/me-context — the signed-in staff member's employee
+  /// record, today's attendance and shift.
+  Future<Json> myAttendanceContext() => _object('/attendance/me-context');
 
-  Future<String?> deletePayroll(String id) async => _message(await _api.delete('/hr/payroll/$id'));
+  /// GET /attendance with the web's params (date, month, employeeId…).
+  Future<List<Json>> attendanceList([Map<String, dynamic>? params]) => _list('/attendance', params);
 
-  // ─── Incentive schemes ──────────────────────────────────────────────────────
+  /// GET /attendance/history/:employeeId.
+  Future<Json> employeeAttendanceHistory(String employeeId) => _object('/attendance/history/$employeeId');
 
-  Future<List<IncentiveRule>> incentiveRules() async =>
-      listFrom(await _api.get('/hr/incentives/rules'), const ['rules']).map(IncentiveRule.new).toList();
+  Future<Json> punchIn(Json body) => _post('/attendance/punch-in', body);
+  Future<Json> punchOut(Json body) => _post('/attendance/punch-out', body);
+  Future<Json> startBreak(Json body) => _post('/attendance/break-start', body);
+  Future<Json> endBreak(Json body) => _post('/attendance/break-end', body);
 
-  Future<String?> saveIncentiveRule(Json body, {String? id}) async {
-    final res = id == null || id.isEmpty
-        ? await _api.post('/hr/incentives/rules', body: _clean(body))
-        : await _api.put('/hr/incentives/rules/$id', body: _clean(body));
-    return _message(res);
-  }
+  /// POST /attendance — create or replace the day's record.
+  Future<Json> upsertDailyAttendance(Json body) => _post('/attendance', body);
+  Future<Json> updateAttendance(String id, Json body) => _put('/attendance/$id', body);
+  Future<Json> deleteAttendance(String id) => _delete('/attendance/$id');
 
-  Future<String?> deleteIncentiveRule(String id) async =>
-      _message(await _api.delete('/hr/incentives/rules/$id'));
+  // Leave requests
+  Future<List<Json>> leaveRequests([Map<String, dynamic>? params]) => _list('/attendance/leaves', params);
+  Future<Json> createLeaveRequest(Json body) => _post('/attendance/leaves', body);
+  Future<Json> updateLeaveRequest(String id, Json body) => _put('/attendance/leaves/$id', body);
+  Future<Json> approveLeaveRequest(String id) => _patch('/attendance/leaves/$id/approve');
+  Future<Json> rejectLeaveRequest(String id, Json body) => _patch('/attendance/leaves/$id/reject', body);
+  Future<Json> deleteLeaveRequest(String id) => _delete('/attendance/leaves/$id');
 
-  // ─── Incentive claims ───────────────────────────────────────────────────────
+  // Permission (hourly) requests
+  Future<List<Json>> permissionRequests([Map<String, dynamic>? params]) => _list('/attendance/permissions', params);
+  Future<Json> createPermissionRequest(Json body) => _post('/attendance/permissions', body);
+  Future<Json> updatePermissionRequest(String id, Json body) => _put('/attendance/permissions/$id', body);
+  Future<Json> approvePermissionRequest(String id) => _patch('/attendance/permissions/$id/approve');
+  Future<Json> rejectPermissionRequest(String id, Json body) => _patch('/attendance/permissions/$id/reject', body);
+  Future<Json> deletePermissionRequest(String id) => _delete('/attendance/permissions/$id');
 
-  Future<List<IncentiveClaim>> incentives({String? month, String? employeeId}) async => listFrom(
-    await _api.get('/hr/incentives', query: {'month': month, 'employeeId': employeeId}),
-    const ['incentives', 'records'],
-  ).map(IncentiveClaim.new).toList();
+  // Asset requests raised from the Request page
+  Future<List<Json>> assetRequests([Map<String, dynamic>? params]) => _list('/attendance/asset-requests', params);
+  Future<Json> createAssetRequest(Json body) => _post('/attendance/asset-requests', body);
+  Future<Json> updateAssetRequest(String id, Json body) => _put('/attendance/asset-requests/$id', body);
 
-  Future<String?> createIncentive(Json body) async =>
-      _message(await _api.post('/hr/incentives', body: _clean(body)));
+  // ─── Assets (assetApi) ──────────────────────────────────────────────────────
 
-  Future<String?> updateIncentive(String id, Json body) async =>
-      _message(await _api.put('/hr/incentives/$id', body: _clean(body)));
+  Future<List<Json>> hrAssets([Map<String, dynamic>? params]) => _list('/hr/assets', params);
+  Future<Json> createHrAsset(Json body) => _post('/hr/assets', body);
+  Future<Json> updateHrAsset(String id, Json body) => _put('/hr/assets/$id', body);
+  Future<Json> deleteHrAsset(String id) => _delete('/hr/assets/$id');
 
-  Future<String?> updateIncentiveStatus(String id, String status, {String? notes}) async => _message(
-    await _api.patch('/hr/incentives/$id/status', body: _clean({'status': status, 'notes': notes})),
-  );
+  Future<List<Json>> hrAssetRequests([Map<String, dynamic>? params]) => _list('/hr/assets/requests', params);
+  Future<Json> approveAndAllocateAssetRequest(String id, Json body) =>
+      _patch('/hr/assets/requests/$id/approve-allocate', body);
+  Future<Json> rejectHrAssetRequest(String id, Json body) => _patch('/hr/assets/requests/$id/reject', body);
 
-  Future<String?> deleteIncentive(String id) async => _message(await _api.delete('/hr/incentives/$id'));
+  Future<List<Json>> assetAllocations([Map<String, dynamic>? params]) => _list('/hr/assets/allocations', params);
+  Future<Json> allocateHrAsset(Json body) => _post('/hr/assets/allocations', body);
+
+  Future<List<Json>> assetReturns([Map<String, dynamic>? params]) => _list('/hr/assets/returns', params);
+  Future<Json> submitAssetReturn(Json body) => _post('/hr/assets/returns', body);
+  Future<Json> verifyAssetReturn(String id, Json body) => _patch('/hr/assets/returns/$id/verify', body);
+
+  Future<List<Json>> assetDamagesFines([Map<String, dynamic>? params]) => _list('/hr/assets/damages-fines', params);
+  Future<Json> createAssetDamage(Json body) => _post('/hr/assets/damages-fines', body);
+  Future<Json> assessAssetDamageFine(String id, Json body) => _patch('/hr/assets/damages-fines/$id/assess', body);
+  Future<Json> approveAssetDamageFine(String id, Json body) => _patch('/hr/assets/damages-fines/$id/approve', body);
+  Future<Json> recordAssetSalaryDeduction(String id, Json body) =>
+      _patch('/hr/assets/damages-fines/$id/recover', body);
+
+  // ─── HR settings (hrsettingsapi) ────────────────────────────────────────────
+
+  /// GET /hr/settings — branches, holidays, shift templates and the active
+  /// template, as one object.
+  Future<Json> hrSettings() => _object('/hr/settings');
+
+  /// GET /hr/settings/custom-options.
+  Future<Json> hrCustomOptions() => _object('/hr/settings/custom-options');
+
+  /// POST /hr/settings/custom-options (SuperAdmin / HR only).
+  Future<Json> addHrCustomOption(Json body) => _post('/hr/settings/custom-options', body);
+
+  Future<String> nextShiftTemplateId() async =>
+      str(asJson(await api.get('/hr/settings/templates/next-id')), const ['templateId']);
+  Future<Json> createShiftTemplate(Json body) => _post('/hr/settings/templates', body);
+  Future<Json> updateShiftTemplate(String id, Json body) => _put('/hr/settings/templates/$id', body);
+  Future<Json> deleteShiftTemplate(String id) => _delete('/hr/settings/templates/$id');
+  Future<Json> applyShiftTemplate(String id) => _post('/hr/settings/templates/$id/apply');
+
+  Future<String> nextBranchId() async =>
+      str(asJson(await api.get('/hr/settings/branches/next-id')), const ['branchId']);
+  Future<Json> createBranch(Json body) => _post('/hr/settings/branches', body);
+  Future<Json> updateBranch(String id, Json body) => _put('/hr/settings/branches/$id', body);
+  Future<Json> deleteBranch(String id) => _delete('/hr/settings/branches/$id');
+
+  Future<String> nextHolidayId() async =>
+      str(asJson(await api.get('/hr/settings/holidays/next-id')), const ['holidayId']);
+  Future<Json> createHoliday(Json body) => _post('/hr/settings/holidays', body);
+  Future<Json> updateHoliday(String id, Json body) => _put('/hr/settings/holidays/$id', body);
+  Future<Json> deleteHoliday(String id) => _delete('/hr/settings/holidays/$id');
 }

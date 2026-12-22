@@ -90,10 +90,14 @@ final List<NavNode> erpNavItems = [
   ]),
   _n(key: ModuleKeys.hr, label: 'HR Management', icon: Icons.workspace_premium_outlined, webPath: '/admin/erp/hr', mobileRoute: '/staff/hr', children: [
     _n(key: 'hr-dashboard', label: 'Dashboard', icon: Icons.dashboard_outlined, webPath: '/admin/erp/hr', mobileRoute: '/staff/hr'),
-    _n(key: 'hr-staff', label: 'Staff', icon: Icons.badge_outlined, webPath: '/admin/erp/hr/staff', mobileRoute: '/staff/hr/staff'),
+    _n(key: 'hr-staff', label: 'Employees', icon: Icons.badge_outlined, webPath: '/admin/erp/hr/employees', mobileRoute: '/staff/hr/employees'),
+    _n(key: 'hr-interviews', label: 'Interviews', icon: Icons.person_add_alt_outlined, webPath: '/admin/erp/hr/interviews', mobileRoute: '/staff/hr/interviews'),
     _n(key: 'hr-attendance', label: 'Attendance', icon: Icons.calendar_month_outlined, webPath: '/admin/erp/hr/attendance', mobileRoute: '/staff/hr/attendance'),
-    _n(key: 'hr-payroll', label: 'Payroll', icon: Icons.payments_outlined, webPath: '/admin/erp/hr/payroll', mobileRoute: '/staff/hr/payroll'),
-    _n(key: 'hr-incentives', label: 'Incentives', icon: Icons.emoji_events_outlined, webPath: '/admin/erp/hr/incentives', mobileRoute: '/staff/hr/incentives'),
+    _n(key: 'hr-request', label: 'Request', icon: Icons.description_outlined, webPath: '/admin/erp/hr/requests', mobileRoute: '/staff/hr/requests'),
+    // 'hr-payroll' (Salary) is left out: the web keeps salary data in
+    // browser storage, with no API behind it yet.
+    _n(key: 'hr-assets', label: 'Assets', icon: Icons.laptop_outlined, webPath: '/admin/erp/hr/assets', mobileRoute: '/staff/hr/assets'),
+    _n(key: 'hr-settings', label: 'HR Settings', icon: Icons.settings_outlined, webPath: '/admin/erp/hr/settings', mobileRoute: '/staff/hr/settings'),
   ]),
   _n(key: ModuleKeys.accounts, label: 'Accounts', icon: Icons.bar_chart_rounded, webPath: '/admin/erp/accounts', mobileRoute: '/staff/accounts', children: [
     _n(key: 'accounts-dashboard', label: 'Dashboard', icon: Icons.dashboard_outlined, webPath: '/admin/erp/accounts', mobileRoute: '/staff/accounts'),
@@ -128,7 +132,6 @@ final List<NavNode> erpNavItems = [
 /// cards. Their screens and routes are kept. Empty this set to bring them
 /// all back.
 const Set<String> hiddenMenuModules = {
-  ModuleKeys.hr,
   ModuleKeys.documents,
   ModuleKeys.planning,
   ModuleKeys.lab,
@@ -152,7 +155,11 @@ class NavGroup {
 /// A module with only the children the user may open.
 NavNode _visible(NavNode m, Permissions p) {
   if (!m.hasChildren) return m;
-  final kids = m.children.where((c) => p.isSuperAdmin || p.hasAccess(m.key, c.key)).toList();
+  final kids = m.children
+      // SuperAdmin manages requests inside Attendance (AdminLayout.jsx).
+      .where((c) => !(p.isSuperAdmin && m.key == ModuleKeys.hr && c.key == 'hr-request'))
+      .where((c) => p.isSuperAdmin || p.hasAccess(m.key, c.key))
+      .toList();
   return NavNode(key: m.key, label: m.label, icon: m.icon, webPath: m.webPath, mobileRoute: m.mobileRoute, children: kids);
 }
 

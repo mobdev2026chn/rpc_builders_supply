@@ -18,6 +18,7 @@ import '../../../widgets/motion.dart';
 import '../accounts/accounts_dashboard_screen.dart';
 import '../crm/crm_dashboard_screen.dart';
 import '../demo_scope.dart';
+import '../hr/employee_punch_card.dart' show DashboardPunchCard;
 import '../hr/hr_dashboard_screen.dart';
 import '../inventory/inventory_dashboard_screen.dart';
 import '../orders/orders_dashboard_screen.dart';
@@ -264,6 +265,9 @@ class _StaffHomeScreenState extends State<StaffHomeScreen> {
   int _request = 0;
   Timer? _poll;
 
+  /// Keeps the punch card's state (clock, today's record) as the view changes.
+  final _punchCard = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -398,29 +402,38 @@ flexibleSpace: const AppBarSkyline(),
     // only one, and the picker names the module.
     final screen = _moduleDashboard(view.$1);
     if (screen != null && _viewLive(view)) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _ViewButton(view: view, onTap: onView),
-            ),
-          ),
-          Expanded(
-            child: EmbeddedDashboard(
-              child: KeyedSubtree(key: ValueKey(view.$1), child: screen),
+      // The punch card sits under the picker, as under the web's header, and
+      // scrolls away with it; HR's own dashboard already shows the card.
+      return NestedScrollView(
+        headerSliverBuilder: (context, innerBoxIsScrolled) => [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _ViewButton(view: view, onTap: onView),
+                  ),
+                  if (view.$2 != ModuleKeys.hr)
+                    DashboardPunchCard(key: _punchCard, padding: const EdgeInsets.only(top: 12)),
+                ],
+              ),
             ),
           ),
         ],
+        body: EmbeddedDashboard(
+          child: KeyedSubtree(key: ValueKey(view.$1), child: screen),
+        ),
       );
     }
 
     final data = _data;
     if (data == null) {
+      final Widget status;
       if (_error != null) {
-        return MessageView(
+        status = MessageView(
           icon: Icons.error_outline_rounded,
           iconColor: context.panel.danger,
           title: "Couldn't load dashboard data",
@@ -428,12 +441,22 @@ flexibleSpace: const AppBarSkyline(),
           actionLabel: 'Retry',
           onAction: _load,
         );
+      } else {
+        // "Loading <designation> data…" for the Overview, else the view's name.
+        final designation = p.normalizedDesignation.isNotEmpty
+            ? p.normalizedDesignation
+            : (p.isSuperAdmin ? 'SuperAdmin' : 'Sales and Purchase');
+        status = LoadingView(message: 'Loading ${view.$1 == 'Overview' ? designation : view.$1} data…');
       }
-      // "Loading <designation> data…" for the Overview, else the view's name.
-      final designation = p.normalizedDesignation.isNotEmpty
-          ? p.normalizedDesignation
-          : (p.isSuperAdmin ? 'SuperAdmin' : 'Sales and Purchase');
-      return LoadingView(message: 'Loading ${view.$1 == 'Overview' ? designation : view.$1} data…');
+      // The punch card does not wait for the figures, as on the web.
+      return CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: DashboardPunchCard(key: _punchCard, padding: const EdgeInsets.fromLTRB(14, 14, 14, 0)),
+          ),
+          SliverFillRemaining(hasScrollBody: false, child: status),
+        ],
+      );
     }
     final c = context.panel;
     final blocks = _blocks(data, view, p);
@@ -470,6 +493,8 @@ flexibleSpace: const AppBarSkyline(),
                   )
                 : const SizedBox(key: ValueKey('idle'), height: 16),
           ),
+          // The web's EmployeePunchCard, between the header and the figures.
+          DashboardPunchCard(key: _punchCard),
           // The figures dim while new ones load; a new view fades and slides
           // in block by block.
           AnimatedOpacity(

@@ -77,6 +77,15 @@ class Permissions {
     final normMod = module.toLowerCase().trim();
     if (normMod == 'dashboard' || normMod == 'overview') return act == 'view';
 
+    // HR Attendance self-service is open to every panel designation
+    // (useAdminAuth.js): the HR module itself (view) and hr-attendance
+    // (view / create — punch in / out, own requests).
+    final normSub = (submodule ?? '').toLowerCase().trim();
+    if (normMod == 'hr-management' &&
+        ((normSub.isEmpty && act == 'view') || (normSub == 'hr-attendance' && (act == 'view' || act == 'create')))) {
+      return true;
+    }
+
     if (designation.isNotEmpty) {
       if (!isModuleAllowedForDesignation(designation, module)) return false;
       if (submodule != null && !isSubmoduleAllowedForDesignation(designation, module, submodule)) {
@@ -218,8 +227,10 @@ const Map<String, List<String>> _submoduleAliases = {
   'inventory-stock-reports': ['inventory-stock-reports', 'inventory_stock_reports', 'stock-reports', 'stock_reports', 'movements'],
   'inventory-dashboard': ['inventory-dashboard', 'inventory_dashboard'],
   'hr-staff': ['hr-staff', 'hr_staff', 'staff', 'employees', 'staff-list', 'staff_list'],
+  'hr-interviews': ['hr-interviews', 'hr_interviews', 'interviews', 'interviews-list', 'interviews_list'],
   'hr-attendance': ['hr-attendance', 'hr_attendance', 'attendance'],
   'hr-payroll': ['hr-payroll', 'hr_payroll', 'payroll'],
+  'hr-settings': ['hr-settings', 'hr_settings', 'hr-setting', 'settings'],
   'hr-incentives': ['hr-incentives', 'hr_incentives', 'incentives'],
   'hr-dashboard': ['hr-dashboard', 'hr_dashboard'],
   'accounts-manage': [
@@ -290,16 +301,42 @@ const _settingsAllowList = ['settings-integrations', 'settings-configurations', 
 const _common = ['inventory-management', 'user-role-management', 'notification-management', 'Settings'];
 
 const Map<String, List<String>> _designationModules = {
-  'Sales and Purchase': ['crm-sales', 'order-management', 'payment-transactions', 'vendor-management', ..._common],
+  'Sales and Purchase': [
+    'crm-sales', 'order-management', 'payment-transactions', 'vendor-management', 'hr-management', ..._common,
+  ],
   'Agent': ['crm-sales', 'order-management', ..._common],
   'Vendor': ['order-management', 'vendor-management', ..._common],
-  'Dispatch': ['order-management', 'crm-sales', 'vendor-management', ..._common],
-  'Accounts': ['account-management', ..._common],
-  'Lab': ['lab-module', ..._common],
-  'Website': ['website-management', ..._common],
-  'Reports': ['reports', 'document-management', 'vehicle-management-module-1', ..._common],
-  'Planning': ['planning-module', 'vehicle-management-module-1', ..._common],
+  'Dispatch': ['order-management', 'crm-sales', 'vendor-management', 'hr-management', ..._common],
+  'Accounts': ['account-management', 'hr-management', ..._common],
+  'Lab': ['lab-module', 'hr-management', ..._common],
+  'Website': ['website-management', 'hr-management', ..._common],
+  'Reports': ['reports', 'document-management', 'vehicle-management-module-1', 'hr-management', ..._common],
+  'Planning': ['planning-module', 'vehicle-management-module-1', 'hr-management', ..._common],
   'HR': ['hr-management', ..._common],
+};
+
+/// HR pages each designation may reach (`restrictedSubmodules['hr-management']`
+/// of designationAccess.js, front and back end). The HR list names
+/// `hr-employees`, not the `hr-staff` key the Employees page uses — copied as
+/// is, since the server rejects what this list rejects.
+const _hrSelfService = ['hr-dashboard', 'hr-attendance', 'hr-request'];
+const Map<String, List<String>> _designationHrSubmodules = {
+  'Sales and Purchase': _hrSelfService,
+  'Dispatch': _hrSelfService,
+  'Accounts': _hrSelfService,
+  'Lab': _hrSelfService,
+  'Website': _hrSelfService,
+  'Reports': _hrSelfService,
+  'Planning': _hrSelfService,
+  'HR': [
+    'hr-dashboard',
+    'hr-employees',
+    'hr-interviews',
+    'hr-attendance',
+    'hr-payroll',
+    'hr-assets',
+    'hr-settings',
+  ],
 };
 
 const Map<String, List<String>> _designationModuleAliases = {
@@ -357,5 +394,7 @@ bool isSubmoduleAllowedForDesignation(String designation, String module, String 
   if (canMod == 'Settings') {
     return _settingsAllowList.any((s) => _canonical(s, _designationSubAliases) == canSub);
   }
+  final hr = canMod == 'hr-management' ? _designationHrSubmodules[norm] : null;
+  if (hr != null) return hr.any((s) => _canonical(s, _designationSubAliases) == canSub);
   return true;
 }

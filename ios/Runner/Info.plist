@@ -59,11 +59,11 @@
 		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Take photos of your shopfront, vehicles, delivery proof and payment receipts.</string>
+	<string>Take photos of your shopfront, vehicles, delivery proof and payment receipts, and scan your face when you punch in, punch out or take a break.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Attach photos such as your business logo, vehicle photos and receipts.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Place the map pin at your current spot when picking a customer, company, lead or vendor location.</string>
+	<string>Place the map pin at your current spot when picking a customer, company, lead or vendor location, and check you are at your branch when you punch in, punch out or take a break.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

@@ -72,7 +72,7 @@ class _RecordingApi extends ApiClient {
   final bodies = <Object?>[];
 
   @override
-  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query}) async {
+  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query, Map<String, dynamic>? headers}) async {
     calls.add('POST $path');
     bodies.add(body);
     if (noPushEndpoint && path == '/push/devices') throw ApiException('Not found', statusCode: 404);

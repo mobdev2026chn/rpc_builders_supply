@@ -189,17 +189,26 @@ List<PermNode> _tree() => [
     _v('hr-dashboard', 'Dashboard', [
       _v('hr-overview', 'HR Metrics & Headcount'),
     ]),
-    _n('hr-staff', 'Staff Directory', [
-      _n('staff-list', 'Staff Directory'),
+    _n('hr-staff', 'Employees', [
+      _n('staff-list', 'Employees Directory'),
+    ]),
+    _n('hr-interviews', 'Interviews', [
+      _n('interviews-list', 'Interview Candidates'),
     ]),
     _n('hr-attendance', 'Attendance Tracking', [
-      _n('attendance-records', 'Daily Logs & Leave Approvals'),
+      _a('attendance-records', 'Daily Logs & Leave Approvals', const ['view', 'create', 'update', 'export']),
     ]),
-    _n('hr-payroll', 'Payroll Processing', [
-      _n('payroll-runs', 'Monthly Payroll Cycles'),
+    _n('hr-request', 'Request', [
+      _a('hr-requests-list', 'Leave, Permission & Asset Requests', const ['view', 'create', 'update', 'delete']),
     ]),
-    _n('hr-incentives', 'Sales & Performance Incentives', [
-      _n('incentives-calc', 'Incentive Schedules'),
+    _n('hr-payroll', 'Salary Management', [
+      _a('payroll-runs', 'Monthly Salary & Payslips', const ['view', 'create', 'update', 'export']),
+    ]),
+    _n('hr-assets', 'Assets', [
+      _n('hr-assets-list', 'Asset Master, Requests & Returns'),
+    ]),
+    _n('hr-settings', 'HR Settings', [
+      _a('hr-settings-config', 'Leave, Permission & Shift Settings', const ['view', 'create', 'update', 'delete']),
     ]),
   ]),
   _n('account-management', 'Account Management', [

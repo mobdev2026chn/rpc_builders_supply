@@ -1,89 +1,84 @@
 import 'package:go_router/go_router.dart';
 
-import 'attendance_screen.dart';
+import '../../../core/utils/json.dart';
+import 'assets/assets_screen.dart';
+import 'attendance/attendance_screen.dart';
+import 'employees/employee_detail_screen.dart';
+import 'employees/employee_form_screen.dart';
+import 'employees/employees_screen.dart';
+import 'face/face_attendance_screen.dart';
 import 'hr_dashboard_screen.dart';
-import 'hr_models.dart';
-import 'incentives_screens.dart';
-import 'payroll_screens.dart';
-import 'staff_screens.dart';
+import 'interviews/interview_form_screen.dart';
+import 'interviews/interviews_screen.dart';
+import 'settings/hr_settings_screen.dart';
+import 'settings/shift_template_form_screen.dart';
 
-T? _extra<T>(GoRouterState state) => state.extra is T ? state.extra as T : null;
-
-/// Routes under /staff owned by the HR Management module.
-/// Static segments (`new`, `claims`, `rules`) come before `:id`.
+/// Routes under /staff owned by HR Management — the web's `erp/hr/*` routes
+/// (AppRoutes.jsx). Static segments (`new`, `templates`) come before `:id`.
+/// Salary (`erp/hr/salary/*`) has no backend yet: the web keeps it in
+/// browser storage, so it has no mobile route.
 final List<RouteBase> hrRoutes = [
   GoRoute(
     path: 'hr',
     builder: (_, _) => const HrDashboardScreen(),
     routes: [
       GoRoute(
-        path: 'staff',
-        builder: (_, _) => const StaffListScreen(),
+        path: 'employees',
+        builder: (_, _) => const EmployeesScreen(),
         routes: [
-          GoRoute(path: 'new', builder: (_, _) => const StaffFormScreen()),
+          // `state: {fromInterview, interviewId, candidate}` of Interviews.jsx.
           GoRoute(
-            path: ':id/edit',
-            builder: (_, state) =>
-                StaffFormScreen(employeeId: state.pathParameters['id'], initial: _extra<Employee>(state)),
+            path: 'new',
+            builder: (_, state) => EmployeeFormScreen(interviewPrefill: state.extra is Json ? state.extra as Json : null),
+          ),
+          GoRoute(
+            path: ':id',
+            builder: (_, state) => EmployeeDetailScreen(employeeId: state.pathParameters['id']!),
+            routes: [
+              GoRoute(
+                path: 'edit',
+                builder: (_, state) => EmployeeFormScreen(employeeId: state.pathParameters['id']),
+              ),
+            ],
           ),
         ],
       ),
+      // `erp/hr/staff` redirects to the employees page on the web.
+      GoRoute(path: 'staff', redirect: (_, _) => '/staff/hr/employees'),
+      GoRoute(
+        path: 'interviews',
+        builder: (_, _) => const InterviewsScreen(),
+        routes: [
+          GoRoute(path: 'new', builder: (_, _) => const InterviewFormScreen()),
+          GoRoute(
+            path: ':id/edit',
+            builder: (_, state) => InterviewFormScreen(interviewId: state.pathParameters['id']),
+          ),
+        ],
+      ),
+      // `?tab=` stands in for the web's `location.state.tab`.
       GoRoute(
         path: 'attendance',
-        builder: (_, _) => const AttendanceScreen(),
-        routes: [
-          GoRoute(
-            path: 'new',
-            builder: (_, state) => AttendanceFormScreen(date: state.uri.queryParameters['date']),
-          ),
-          GoRoute(
-            path: ':id/edit',
-            builder: (_, state) {
-              final entry = _extra<AttendanceEntry>(state);
-              return AttendanceFormScreen(initial: entry, missingRecord: entry == null);
-            },
-          ),
-        ],
+        builder: (_, state) => AttendanceScreen(initialTab: state.uri.queryParameters['tab']),
       ),
       GoRoute(
-        path: 'payroll',
-        builder: (_, _) => const PayrollScreen(),
-        routes: [
-          GoRoute(
-            path: 'new',
-            builder: (_, state) => PayrollFormScreen(month: state.uri.queryParameters['month']),
-          ),
-          GoRoute(
-            path: ':id/edit',
-            builder: (_, state) {
-              final entry = _extra<PayrollEntry>(state);
-              return PayrollFormScreen(initial: entry, missingRecord: entry == null);
-            },
-          ),
-        ],
+        path: 'requests',
+        builder: (_, state) => AttendanceScreen(initialTab: state.uri.queryParameters['tab'] ?? 'leaves'),
+      ),
+      GoRoute(path: 'assets', builder: (_, _) => const AssetsScreen()),
+      // Mobile only: face registration, and for HR the selfie log and registered faces.
+      GoRoute(
+        path: 'face-attendance',
+        builder: (_, state) => FaceAttendanceScreen(initialTab: state.uri.queryParameters['tab']),
       ),
       GoRoute(
-        path: 'incentives',
-        builder: (_, state) => IncentivesScreen(initialTab: state.uri.queryParameters['tab']),
+        path: 'settings',
+        builder: (_, _) => const HrSettingsScreen(),
         routes: [
+          GoRoute(path: 'templates/new', builder: (_, _) => const ShiftTemplateFormScreen()),
           GoRoute(
-            path: 'claims/new',
-            builder: (_, state) => IncentiveClaimFormScreen(month: state.uri.queryParameters['month']),
-          ),
-          GoRoute(
-            path: 'claims/:id/edit',
-            builder: (_, state) {
-              final claim = _extra<IncentiveClaim>(state);
-              return IncentiveClaimFormScreen(initial: claim, missingRecord: claim == null);
-            },
-          ),
-          GoRoute(path: 'rules/new', builder: (_, _) => const IncentiveRuleFormScreen()),
-          GoRoute(
-            path: 'rules/:id/edit',
-            builder: (_, state) {
-              final rule = _extra<IncentiveRule>(state);
-              return IncentiveRuleFormScreen(initial: rule, missingRecord: rule == null);
-            },
+            path: 'templates/:id/edit',
+            builder: (_, state) => ShiftTemplateFormScreen(templateId: state.pathParameters['id']),
           ),
         ],
       ),

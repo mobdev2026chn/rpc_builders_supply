@@ -64,7 +64,7 @@ void main() {
     expect(find.text('Agent Management'), findsOneWidget);
   });
 
-  testWidgets('drawer hides HR, Documents, Planning, Lab and Payment Details for now', (tester) async {
+  testWidgets('drawer hides Documents, Planning, Lab and Payment Details for now', (tester) async {
     tester.view.physicalSize = const Size(1080, 5200);
     tester.view.devicePixelRatio = 2.6;
     addTearDown(tester.view.reset);
@@ -85,10 +85,10 @@ void main() {
     scaffoldKey.currentState!.openDrawer();
     await tester.pumpAndSettle();
 
-    for (final hidden in ['HR Management', 'Documents', 'Architect & Planning', 'Lab Management', 'Payment Details']) {
+    for (final hidden in ['Documents', 'Architect & Planning', 'Lab Management', 'Payment Details']) {
       expect(find.text(hidden, skipOffstage: false), findsNothing, reason: '$hidden should be hidden');
     }
-    for (final shown in ['CRM & Sales', 'Order Management', 'Vendor Management', 'Accounts']) {
+    for (final shown in ['CRM & Sales', 'Order Management', 'Vendor Management', 'HR Management', 'Accounts']) {
       expect(find.text(shown), findsWidgets, reason: '$shown should still show');
     }
     // ADDITIONAL MODULES only held Payment Details for super admins.
@@ -174,6 +174,7 @@ void main() {
     test('single-page module buckets follow the order their first module has in the menu', () {
       final p = perms(['notification-management', 'reports']);
       expect(buildNavGroups(p).map((g) => g.title), [
+        'HR MANAGEMENT', // attendance self-service: every staff user has it
         'BUSINESS MONITORING', // Analytics & Reports comes first in the menu
         'BUSINESS ADMINISTRATION', // Notifications
       ]);
@@ -181,14 +182,12 @@ void main() {
 
     test('hidden menu modules are left out for every user', () {
       expect(hiddenMenuModules, {
-        ModuleKeys.hr,
         ModuleKeys.documents,
         ModuleKeys.planning,
         ModuleKeys.lab,
         ModuleKeys.payments,
       });
       final p = perms([
-        'hr-management',
         'document-management',
         'planning-module',
         'lab-module',
@@ -196,8 +195,9 @@ void main() {
         'reports',
       ]);
       final groups = buildNavGroups(p);
-      expect(groups.map((g) => g.title), ['BUSINESS MONITORING']);
-      expect(groups.expand((g) => g.modules).map((m) => m.key), [ModuleKeys.reports]);
+      // HR stays: its attendance self-service is open to every staff user.
+      expect(groups.map((g) => g.title), ['HR MANAGEMENT', 'BUSINESS MONITORING']);
+      expect(groups.expand((g) => g.modules).map((m) => m.key), [ModuleKeys.hr, ModuleKeys.reports]);
       // The entries themselves (and their routes) are kept.
       for (final key in hiddenMenuModules) {
         expect(findNavModule(key), isNotNull);
@@ -206,6 +206,28 @@ void main() {
 
     test('vehicle sub-menu labels match the web', () {
       expect(findNavModule(ModuleKeys.vehicles)!.children.map((c) => c.label), ['Dashboard', 'Vehicle']);
+    });
+
+    test('HR sub-menu matches the web, less Salary (no API yet)', () {
+      final hr = findNavModule(ModuleKeys.hr)!;
+      expect(hr.children.map((c) => c.label), [
+        'Dashboard',
+        'Employees',
+        'Interviews',
+        'Attendance',
+        'Request',
+        'Assets',
+        'HR Settings',
+      ]);
+      expect(hr.children.map((c) => c.mobileRoute), [
+        '/staff/hr',
+        '/staff/hr/employees',
+        '/staff/hr/interviews',
+        '/staff/hr/attendance',
+        '/staff/hr/requests',
+        '/staff/hr/assets',
+        '/staff/hr/settings',
+      ]);
     });
   });
 

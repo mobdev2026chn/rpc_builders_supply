@@ -8,7 +8,7 @@ import 'package:rpc_builders_supply/state/auth_controller.dart';
 /// Answers the customer login and profile calls like the server.
 class _Api extends ApiClient {
   @override
-  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query}) async => <String, dynamic>{
+  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query, Map<String, dynamic>? headers}) async => <String, dynamic>{
     'token': 'jwt-1',
     'isCustomer': true,
     'user': <String, dynamic>{'_id': 'c1', 'fullName': 'Ravi Kumar', 'roleName': 'Customer'},

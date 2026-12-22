@@ -84,6 +84,7 @@ class _FakeStaffRepository extends StaffRepository {
   int totalLeads = 27;
   int unread = 3;
   List<Json>? recentActivities;
+  List<String>? allowedModules;
   Completer<void>? gate;
   int loads = 0;
   String? startDate;
@@ -99,6 +100,7 @@ class _FakeStaffRepository extends StaffRepository {
     final sa = _overview['superAdminSummary'] as Map<String, dynamic>;
     return {
       ..._overview,
+      'allowedModules': ?allowedModules,
       'superAdminSummary': {
         ...sa,
         if (recentActivities != null) 'recentActivity': recentActivities,
@@ -117,6 +119,42 @@ class _FakeStaffRepository extends StaffRepository {
 class _FakeAuth extends AuthController {
   _FakeAuth() : super(ApiClient(), SessionStore());
 }
+
+/// GET /attendance and /attendance/me-context, for the punch card.
+class _PunchApi extends ApiClient {
+  final gets = <String>[];
+
+  @override
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    gets.add(path);
+    return switch (path) {
+      '/attendance/me-context' => {
+        'success': true,
+        'data': {
+          'employee': {
+            'employeeId': 'EMP-004',
+            'firstName': 'Travis',
+            'lastName': 'Head',
+            'designation': 'Dispatch',
+            'branch': 'Geniebox',
+          },
+          'branches': <Json>[],
+          'shift': {'allowSelfie': false, 'allowGeolocation': true},
+        },
+      },
+      _ => {'success': true, 'data': <Json>[]},
+    };
+  }
+}
+
+/// A Dispatch Executive, as /auth/panel/me returns one.
+const _dispatchUser = {
+  '_id': 'u4',
+  'fullName': 'Travis Head',
+  'roleName': 'Dispatch Executive',
+  'designation': 'Dispatch',
+  'employeeId': 'EMP-004',
+};
 
 /// The bottom sheet's copy of [text] (the dashboard behind it may show the
 /// same words).
@@ -187,6 +225,7 @@ void main() {
       'Order Management',
       'Vendor Management',
       'Website Management',
+      'HR Management',
       'Accounts',
       'Inventory',
       'Vehicle Management',
@@ -201,7 +240,7 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     // Modules hidden from the menu (hiddenMenuModules) get no card.
-    for (final hidden in ['HR Management', 'Documents', 'Architect & Planning', 'Lab Management']) {
+    for (final hidden in ['Documents', 'Architect & Planning', 'Lab Management']) {
       expect(find.text(hidden), findsNothing, reason: hidden);
     }
     // Every module card shows its figure (the "Coming soon" demo scope is off).
@@ -361,6 +400,7 @@ void main() {
       'Order Management',
       'Vendor Management',
       'Website Management',
+      'HR Management',
       'Accounts',
       'Inventory',
       'Vehicle Management',
@@ -369,7 +409,7 @@ void main() {
       expect(_inSheet(label), findsOneWidget, reason: label);
     }
     // The modules hidden from the menu are not offered here either.
-    for (final hidden in ['HR Management', 'Documents', 'Architect & Planning', 'Lab Management']) {
+    for (final hidden in ['Documents', 'Architect & Planning', 'Lab Management']) {
       expect(_inSheet(hidden), findsNothing, reason: hidden);
     }
     await tester.tapAt(const Offset(10, 10));
@@ -473,6 +513,61 @@ void main() {
     );
     expect(find.text('Activity Lead 8 · #LD-0008'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('punch card (the web AdminDashboard EmployeePunchCard)', () {
+    Future<_PunchApi> pumpStaff(WidgetTester tester, StaffRepository repo) async {
+      // A phone screen, so an overflow shows.
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.6;
+      addTearDown(tester.view.reset);
+      final auth = _FakeAuth();
+      await auth.debugSignInForTest(_dispatchUser);
+      final api = _PunchApi();
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ApiClient>.value(value: api),
+            ChangeNotifierProvider<AuthController>.value(value: auth),
+            Provider<StaffRepository>.value(value: repo),
+            ChangeNotifierProvider(create: (_) => ThemeController()),
+            ChangeNotifierProvider(create: (_) => NotificationCenter(auth, repo)),
+          ],
+          child: MaterialApp(theme: AppTheme.panel(dark: false), home: const StaffHomeScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      return api;
+    }
+
+    testWidgets('a staff member punches and takes breaks from the Dashboard, on every view', (tester) async {
+      final api = await pumpStaff(tester, _FakeStaffRepository()..allowedModules = ['order-management']);
+      expect(find.text('Punch In'), findsOneWidget);
+      expect(find.text('Start Break'), findsOneWidget);
+      expect(find.text('Leave Request'), findsOneWidget);
+      expect(api.gets, containsAll(['/attendance', '/attendance/me-context']));
+
+      // A module's dashboard keeps the card above it.
+      await pickView(tester, 'Order Management');
+      expect(find.byType(OrdersDashboardScreen), findsOneWidget);
+      expect(find.text('Punch In'), findsOneWidget);
+      expect(find.text('Start Break'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the card shows even when the figures fail to load', (tester) async {
+      await pumpStaff(tester, _FailingStaffRepository());
+      expect(find.text("Couldn't load dashboard data"), findsOneWidget);
+      expect(find.text('Punch In'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('super admin gets no card, as on the web', (tester) async {
+      await pumpDashboard(tester);
+      expect(find.text('Punch In'), findsNothing);
+      expect(find.text('Start Break'), findsNothing);
+    });
   });
 }
 

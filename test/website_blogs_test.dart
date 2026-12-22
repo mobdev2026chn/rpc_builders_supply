@@ -86,7 +86,7 @@ class _FakeApi extends ApiClient {
   }
 
   @override
-  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query}) async {
+  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query, Map<String, dynamic>? headers}) async {
     calls.add(('POST', path, body));
     return {'success': true};
   }

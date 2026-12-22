@@ -6,6 +6,7 @@ import 'package:rpc_builders_supply/core/network/api_client.dart';
 import 'package:rpc_builders_supply/core/storage/session_store.dart';
 import 'package:rpc_builders_supply/core/theme/app_theme.dart';
 import 'package:rpc_builders_supply/core/utils/json.dart';
+import 'package:rpc_builders_supply/data/models/app_user.dart';
 import 'package:rpc_builders_supply/data/models/staff_models.dart';
 import 'package:rpc_builders_supply/data/repositories/staff_repository.dart';
 import 'package:rpc_builders_supply/features/staff/accounts/accounts_dashboard_screen.dart';
@@ -13,14 +14,13 @@ import 'package:rpc_builders_supply/features/staff/accounts/accounts_manage_scre
 import 'package:rpc_builders_supply/features/staff/accounts/accounts_models.dart';
 import 'package:rpc_builders_supply/features/staff/accounts/accounts_repository.dart';
 import 'package:rpc_builders_supply/features/staff/accounts/payment_approvals_tab.dart';
+import 'package:rpc_builders_supply/features/staff/permissions.dart';
 import 'package:rpc_builders_supply/features/staff/widgets/date_preset_filter.dart';
-import 'package:rpc_builders_supply/features/staff/hr/attendance_screen.dart';
+import 'package:rpc_builders_supply/features/staff/hr/employee_punch_card.dart';
 import 'package:rpc_builders_supply/features/staff/hr/hr_dashboard_screen.dart';
 import 'package:rpc_builders_supply/features/staff/hr/hr_models.dart';
 import 'package:rpc_builders_supply/features/staff/hr/hr_repository.dart';
-import 'package:rpc_builders_supply/features/staff/hr/incentives_screens.dart';
-import 'package:rpc_builders_supply/features/staff/hr/payroll_screens.dart';
-import 'package:rpc_builders_supply/features/staff/hr/staff_screens.dart';
+import 'package:rpc_builders_supply/features/staff/hr/hr_widgets.dart' show StatGrid;
 import 'package:rpc_builders_supply/features/staff/widgets/chart_kit.dart' show CartesianChart, ChartTipCard;
 import 'package:rpc_builders_supply/state/auth_controller.dart';
 import 'package:rpc_builders_supply/state/notification_center.dart';
@@ -28,53 +28,150 @@ import 'package:rpc_builders_supply/state/theme_controller.dart';
 
 // ─── Sample data shaped like the backend responses ─────────────────────────────
 
+// The HR dashboard's lists: most rows dated today (the default Today filter)
+// and one of each from last year, which the filter leaves out.
+final _todayKey = dateKey(DateTime.now());
+final _lastYearKey = dateKey(DateTime(DateTime.now().year - 1, 6, 1));
+
+/// GET /employees.
 final _employees = <Json>[
   {
     '_id': 'e1',
     'employeeId': 'EMP-1001',
-    'name': 'Priya Raman',
+    'firstName': 'Priya',
+    'lastName': 'Raman',
     'designation': 'Sales Manager',
-    'department': 'Sales',
-    'mobile': '9876543210',
-    'email': 'priya@rpc.test',
-    'basicSalary': 42000,
-    'bankVerified': true,
-    'status': 'Active',
+    'employmentStatus': 'Active',
+    'dateOfJoining': _todayKey,
   },
   {
     '_id': 'e2',
     'employeeId': 'EMP-1002',
-    'name': 'Karthik Selvam',
+    'firstName': 'Karthik',
+    'lastName': 'Selvam',
     'designation': 'Accountant',
-    'department': 'Accounts',
-    'mobile': '9123456780',
-    'basicSalary': 30000,
-    'bankVerified': false,
-    'status': 'Active',
+    'employmentStatus': 'On Leave',
+    'dateOfJoining': _todayKey,
+  },
+  {
+    '_id': 'e3',
+    'employeeId': 'EMP-0990',
+    'firstName': 'Old',
+    'lastName': 'Timer',
+    'designation': 'Driver',
+    'employmentStatus': 'Active',
+    'dateOfJoining': _lastYearKey,
   },
 ];
 
-/// GET /hr/dashboard/stats (services/hrDashboard.service.js).
-final _hrStats = <String, dynamic>{
-  'totalEmployees': 2,
-  'verifiedCount': 1,
-  'presentCount': 1,
-  'absentCount': 1,
-  'attendanceRate': 50,
-  'totalPayrollCost': 72000,
-  'payrollMonth': 'Dec 2026',
-  'departmentData': [
-    {'name': 'Sales', 'value': 1},
-    {'name': 'Accounts', 'value': 1},
+/// GET /interviews.
+final _interviews = <Json>[
+  {'_id': 'i1', 'candidateName': 'Divya', 'status': 'Selected', 'interviewDate': _todayKey},
+  {'_id': 'i2', 'candidateName': 'Mohan', 'status': 'Scheduled', 'interviewDate': _todayKey},
+  {'_id': 'i3', 'candidateName': 'Anu', 'interviewDate': _todayKey},
+  {'_id': 'i4', 'candidateName': 'Old Pick', 'status': 'Selected', 'interviewDate': _lastYearKey},
+];
+
+/// GET /attendance.
+final _attendance = <Json>[
+  {
+    '_id': 'a1',
+    'employeeId': 'EMP-1001',
+    'employeeName': 'Priya Raman',
+    'date': _todayKey,
+    'status': 'Present',
+    'checkInTime': '09:12',
+    'punchInLocation': {'address': 'Brough Road, Erode - 638004'},
+  },
+  {'_id': 'a2', 'employeeId': 'EMP-1002', 'date': _todayKey, 'status': 'Late'},
+  {'_id': 'a3', 'employeeId': 'EMP-1003', 'date': _todayKey, 'status': 'Absent'},
+  {'_id': 'a4', 'employeeId': 'EMP-1004', 'date': _todayKey, 'status': 'Half Day'},
+  {'_id': 'a5', 'employeeId': 'EMP-1005', 'date': _todayKey, 'status': 'Leave'},
+  {'_id': 'a6', 'employeeId': 'EMP-1006', 'attendanceDate': _todayKey, 'attendanceStatus': 'PRESENT'},
+  {'_id': 'a7', 'employeeId': 'EMP-1001', 'date': _lastYearKey, 'status': 'Present'},
+];
+
+/// GET /attendance/leaves.
+final _leaves = <Json>[
+  {
+    '_id': 'l1',
+    'employeeName': 'Karthik Selvam',
+    'leaveType': 'Casual Leave',
+    'fromDate': _todayKey,
+    'approvalStatus': 'Pending',
+  },
+  {
+    '_id': 'l2',
+    'employeeName': 'Old Timer',
+    'leaveType': 'Sick Leave',
+    'fromDate': _lastYearKey,
+    'approvalStatus': 'Pending',
+  },
+];
+
+/// GET /attendance/permissions (the undated row is never in a range).
+final _permissionRequests = <Json>[
+  {'_id': 'p1', 'permissionDate': _todayKey, 'approvalStatus': 'Pending'},
+  {'_id': 'p2', 'permissionDate': _todayKey, 'approvalStatus': 'Approved'},
+  {'_id': 'p3', 'approvalStatus': 'Pending'},
+];
+
+/// GET /hr/assets (never date-filtered).
+final _assets = <Json>[
+  {'_id': 'as1', 'assetName': 'Dell Latitude', 'assetStatus': 'Allocated'},
+  {'_id': 'as2', 'assetName': 'HP Printer', 'assetStatus': 'Available'},
+  {'_id': 'as3', 'assetName': 'Spare Phone'},
+];
+
+/// GET /hr/assets/requests.
+final _assetRequests = <Json>[
+  {'_id': 'ar1', 'employeeName': 'Priya Raman', 'assetName': 'Laptop', 'status': 'Pending', 'requestDate': _todayKey},
+];
+
+/// GET /hr/assets/returns.
+final _assetReturns = <Json>[
+  {'_id': 'rt1', 'verificationStatus': 'Pending Verification', 'returnDate': _todayKey},
+];
+
+/// GET /attendance/me-context for EMP-1001.
+final _meContext = <String, dynamic>{
+  'employee': _employees.first,
+  'branch': {'branchName': 'Erode', 'latitude': 11.341, 'longitude': 77.7172, 'allowedRadiusMeters': 250},
+  'branches': [
+    {'branchName': 'Erode', 'latitude': 11.341, 'longitude': 77.7172, 'allowedRadiusMeters': 250},
   ],
-  'weeklyAttendanceData': [
-    for (final d in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) {'day': d, 'present': 2, 'absent': 0},
+  'shift': {'breakDurationMinutes': 45},
+};
+
+/// A panel user with HR attendance access only: no employees, interviews or
+/// assets, so no HR overview.
+final _staffUser = <String, dynamic>{
+  '_id': 'u2',
+  'fullName': 'Priya Raman',
+  'email': 'priya@rpc.test',
+  'roleName': 'Staff',
+  'permissions': [
+    {
+      'module': 'hr-management',
+      'actions': {'view': true},
+      'submodules': [
+        {
+          'key': 'hr-attendance',
+          'actions': {'view': true, 'create': true},
+        },
+      ],
+    },
   ],
-  'deptSalaryData': [
-    {'name': 'Sales', 'avgSalary': 42000},
-    {'name': 'Accounts', 'avgSalary': 30000},
-  ],
-  'activeStaffPreview': _employees,
+};
+
+/// The same access under the HR designation, which brings the overview.
+final _hrUser = <String, dynamic>{..._staffUser, '_id': 'u3', 'designation': 'HR'};
+
+const _superAdmin = <String, dynamic>{
+  '_id': 'u1',
+  'fullName': 'Super Admin',
+  'email': 'superadmin@rpcbuilders.com',
+  'roleName': 'SuperAdmin',
 };
 
 /// GET /orders → `{success, count, orders}`. Three orders today (the
@@ -163,88 +260,68 @@ final _approvals = <Json>[
 
 // ─── Fakes ─────────────────────────────────────────────────────────────────────
 
+/// The HR lists above; [calls] records which endpoints a screen asked for.
 class _FakeHrRepository extends HrRepository {
   _FakeHrRepository() : super(ApiClient());
 
-  @override
-  Future<HrStats> stats() async => HrStats(_hrStats);
+  final calls = <String>[];
+
+  Future<List<Json>> _rows(String name, List<Json> rows) async {
+    calls.add(name);
+    return rows;
+  }
 
   @override
-  Future<List<Employee>> employees({String? department}) async => _employees.map(Employee.new).toList();
+  Future<List<Employee>> employees() async {
+    calls.add('employees');
+    return _employees.map(Employee.new).toList();
+  }
 
   @override
-  Future<List<AttendanceEntry>> attendance({String? date, String? month, String? employeeId}) async => [
-    AttendanceEntry({
-      '_id': 'a1',
-      'employee': 'e1',
-      'employeeId': 'EMP-1001',
-      'employeeName': 'Priya Raman',
-      'department': 'Sales',
-      'date': date ?? '2026-12-10',
-      'punchIn': '09:42 AM',
-      'punchOut': '—',
-      'status': 'Late',
-    }),
-  ];
+  Future<List<Json>> interviews() => _rows('interviews', _interviews);
 
   @override
-  Future<Json> attendanceSummary(String date) async => {
-    'totalEmployees': 2,
-    'present': 0,
-    'late': 1,
-    'absent': 0,
-    'leave': 0,
-    'unlogged': 1,
-  };
+  Future<List<Json>> attendanceList([Map<String, dynamic>? params]) => _rows('attendance', _attendance);
 
   @override
-  Future<List<PayrollEntry>> payroll({String? month, String? search}) async => [
-    PayrollEntry({
-      '_id': 'p1',
-      'employeeId': 'EMP-1001',
-      'employeeName': 'Priya Raman',
-      'department': 'Sales',
-      'month': 'Dec 2026',
-      'basic': 42000,
-      'allowances': 4000,
-      'incentive': 8500,
-      'deductions': 1680,
-      'netPay': 52820,
-      'status': 'Pending Approval',
-    }),
-  ];
+  Future<List<Json>> leaveRequests([Map<String, dynamic>? params]) => _rows('leaves', _leaves);
 
   @override
-  Future<List<IncentiveClaim>> incentives({String? month, String? employeeId}) async => [
-    IncentiveClaim({
-      '_id': 'i1',
-      'employeeId': 'EMP-1001',
-      'employeeName': 'Priya Raman',
-      'department': 'Sales',
-      'month': 'Dec 2026',
-      'ruleName': 'Lead Conversion + Collection',
-      'targetAssigned': 1000000,
-      'targetAchieved': 1100000,
-      'achievementPercentage': 110,
-      'incentiveAmount': 8500,
-      'status': 'Pending Approval',
-    }),
-  ];
+  Future<List<Json>> permissionRequests([Map<String, dynamic>? params]) => _rows('permissions', _permissionRequests);
 
   @override
-  Future<List<IncentiveRule>> incentiveRules() async => [
-    IncentiveRule({
-      '_id': 'rule1',
-      'name': 'Lead Conversion + Collection',
-      'department': 'Sales',
-      'applicableRole': 'Sales Manager',
-      'metricType': 'Collections',
-      'rateType': 'Percentage',
-      'rateValue': 1.5,
-      'minTarget': 500000,
-    }),
-  ];
+  Future<List<Json>> hrAssets([Map<String, dynamic>? params]) => _rows('assets', _assets);
+
+  @override
+  Future<List<Json>> hrAssetRequests([Map<String, dynamic>? params]) => _rows('asset-requests', _assetRequests);
+
+  @override
+  Future<List<Json>> assetReturns([Map<String, dynamic>? params]) => _rows('asset-returns', _assetReturns);
+
+  @override
+  Future<Json> myAttendanceContext() async {
+    calls.add('me-context');
+    return _meContext;
+  }
 }
+
+/// The dashboard's figures over the HR lists above (default: Today).
+HrDashboardStats _stats({DatePresetValue range = DatePresetValue.today}) => HrDashboardStats(
+  employees: _employees,
+  interviews: _interviews,
+  attendance: _attendance,
+  leaves: _leaves,
+  permissions: _permissionRequests,
+  assets: _assets,
+  assetRequests: _assetRequests,
+  assetReturns: _assetReturns,
+  inRange: range.contains,
+);
+
+/// The dashboard's KPI cards as "label value".
+List<String> _kpis(WidgetTester tester) => [
+  for (final i in tester.widget<StatGrid>(find.byType(StatGrid)).items) '${i.label} ${i.value}',
+];
 
 class _FakeAccountsRepository extends AccountsRepository {
   _FakeAccountsRepository() : super(ApiClient());
@@ -298,18 +375,20 @@ class _FakeAuth extends AuthController {
   _FakeAuth() : super(ApiClient(), SessionStore());
 }
 
-Future<void> _pump(WidgetTester tester, Widget home, {bool dark = false, double width = 1080}) async {
+Future<void> _pump(
+  WidgetTester tester,
+  Widget home, {
+  bool dark = false,
+  double width = 1080,
+  Json user = _superAdmin,
+  _FakeHrRepository? hr,
+}) async {
   tester.view.physicalSize = Size(width, 9000);
   tester.view.devicePixelRatio = 2.6;
   addTearDown(tester.view.reset);
 
   final auth = _FakeAuth();
-  await auth.debugSignInForTest({
-    '_id': 'u1',
-    'fullName': 'Super Admin',
-    'email': 'superadmin@rpcbuilders.com',
-    'roleName': 'SuperAdmin',
-  });
+  await auth.debugSignInForTest(user);
   final staffRepo = _FakeStaffRepository();
 
   await tester.pumpWidget(
@@ -317,7 +396,7 @@ Future<void> _pump(WidgetTester tester, Widget home, {bool dark = false, double 
       providers: [
         ChangeNotifierProvider<AuthController>.value(value: auth),
         Provider<StaffRepository>.value(value: staffRepo),
-        Provider<HrRepository>.value(value: _FakeHrRepository()),
+        Provider<HrRepository>.value(value: hr ?? _FakeHrRepository()),
         Provider<AccountsRepository>.value(value: _FakeAccountsRepository()),
         ChangeNotifierProvider(create: (_) => ThemeController()),
         ChangeNotifierProvider(create: (_) => NotificationCenter(auth, staffRepo)),
@@ -336,67 +415,110 @@ Future<void> _pump(WidgetTester tester, Widget home, {bool dark = false, double 
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
-  testWidgets('HR dashboard renders KPIs, charts and the staff preview', (tester) async {
-    await _pump(tester, const HrDashboardScreen());
+  testWidgets('HR dashboard: the overview KPIs, charts and tables for SuperAdmin', (tester) async {
+    final hr = _FakeHrRepository();
+    await _pump(tester, const HrDashboardScreen(), hr: hr);
 
-    for (final label in [
-      'Total Employees',
-      'Present Today',
-      'Department Distribution',
-      'Weekly Attendance Trend',
+    // HrDashboard.jsx's twelve overview cards, in its order, over Today's rows.
+    expect(_kpis(tester), [
+      'Total Employees 2',
+      'Active Employees 1',
+      'Interviews 3',
+      'Selected Candidates 1',
+      'Present 2',
+      'Late 1',
+      'Absent 1',
+      'Pending Leaves 1',
+      'Pending Permissions 1',
+      'Total Assets 3',
+      'Allocated Assets 1',
+      'Pending Asset Requests 1',
+    ]);
+    for (final title in [
+      'Attendance Overview',
+      'Asset Status',
+      'Interview Pipeline',
+      'Employees by Designation',
+      'Recent Leave Requests',
+      'Asset Requests',
+      'Recent Employees',
     ]) {
-      expect(find.text(label), findsOneWidget, reason: label);
+      expect(find.text(title), findsOneWidget, reason: title);
     }
-    expect(find.text('Priya Raman'), findsWidgets);
+    expect(find.byType(CartesianChart), findsNWidgets(3));
+    expect(find.textContaining('Today ('), findsOneWidget);
+
+    // Tables: Today's leave, asset request and joiners; last year's are left out.
+    expect(find.textContaining('Type: Casual Leave'), findsOneWidget);
+    expect(find.text('Asset: Laptop'), findsOneWidget);
+    expect(find.text('Designation: Sales Manager'), findsOneWidget);
+    expect(find.text('Karthik Selvam'), findsNWidgets(2));
+    expect(find.text('Priya Raman'), findsNWidgets(2));
+    expect(find.text('On Leave'), findsOneWidget);
+    expect(find.text('Old Timer'), findsNothing);
+
+    // SuperAdmin has no punch card, so no employee context is asked for.
+    expect(find.text('Punch In'), findsNothing);
+    expect(find.text('Punch Out'), findsNothing);
+    expect(hr.calls, isNot(contains('me-context')));
+    expect(
+      hr.calls.toSet(),
+      containsAll([
+        'employees',
+        'interviews',
+        'attendance',
+        'leaves',
+        'permissions',
+        'assets',
+        'asset-requests',
+        'asset-returns',
+      ]),
+    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('HR charts: weekly attendance tooltip in counts, salary row tooltip', (tester) async {
-    await _pump(tester, const HrDashboardScreen());
-    await tester.pump(const Duration(seconds: 1));
+  testWidgets('HR dashboard without the overview: attendance KPIs, leaves and the punch card', (tester) async {
+    final hr = _FakeHrRepository();
+    await _pump(tester, const HrDashboardScreen(), user: _staffUser, hr: hr);
 
-    // Weekly Attendance Trend: tap the last day; head counts, never rupees.
-    final chart = find.byType(CartesianChart);
-    await tester.ensureVisible(chart);
-    await tester.pump(const Duration(seconds: 1));
-    final box = tester.getRect(chart);
-    await tester.tapAt(Offset(box.right - 10, box.top + 60));
-    await tester.pump();
-    final tip = find.byType(ChartTipCard);
-    expect(find.descendant(of: tip, matching: find.text('Sat')), findsOneWidget);
-    expect(find.descendant(of: tip, matching: find.text('2')), findsOneWidget);
-    expect(find.descendant(of: tip, matching: find.text('0')), findsOneWidget);
-    expect(find.descendant(of: tip, matching: find.text('Present')), findsOneWidget);
+    expect(_kpis(tester), ['Present 2', 'Late 1', 'Absent 1', 'Pending Leaves 1', 'Pending Permissions 1']);
+    for (final title in ['Attendance Overview', 'Asset Status', 'Asset Requests', 'Recent Employees']) {
+      expect(find.text(title), findsNothing, reason: title);
+    }
+    expect(find.text('Recent Leave Requests'), findsOneWidget);
+    expect(find.byType(CartesianChart), findsNothing);
+    // The overview lists are never fetched.
+    for (final call in ['employees', 'interviews', 'assets', 'asset-requests', 'asset-returns']) {
+      expect(hr.calls, isNot(contains(call)), reason: call);
+    }
 
-    // Department Salary Overview: a row tap names the web's series.
-    final salary = find.text('₹42,000');
-    await tester.ensureVisible(salary);
-    await tester.pump();
-    await tester.tap(salary);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.textContaining('Avg Salary', findRichText: true), findsOneWidget);
-    await tester.pump(const Duration(seconds: 4));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('staff directory lists employees with department filters', (tester) async {
-    await _pump(tester, const StaffListScreen(), dark: true);
-
-    expect(find.text('Total Staff'), findsOneWidget);
+    // EmployeePunchCard: today's record is punched in, so Punch Out / Start Break.
+    expect(hr.calls, contains('me-context'));
     expect(find.text('Priya Raman'), findsOneWidget);
-    expect(find.text('Karthik Selvam'), findsOneWidget);
-
-    final chip = find.widgetWithText(ChoiceChip, 'Accounts');
-    await tester.ensureVisible(chip);
-    await tester.pump();
-    await tester.tap(chip);
-    await tester.pump();
-    expect(find.text('Priya Raman'), findsNothing);
-    expect(find.text('Karthik Selvam'), findsOneWidget);
+    expect(find.text('EMP-1001'), findsOneWidget);
+    expect(find.text('Sales Manager'), findsOneWidget);
+    expect(find.text('Erode'), findsOneWidget);
+    expect(find.textContaining('Current Time: ', findRichText: true), findsOneWidget);
+    expect(find.textContaining('0 / 45 mins', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Brough Road, Erode - 638004, Tamil Nadu, India', findRichText: true), findsOneWidget);
+    expect(find.text('Leave Request'), findsOneWidget);
+    expect(find.text('Punch Out'), findsOneWidget);
+    expect(find.text('Start Break'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  test('HR helpers port the web formatters and page formulas', () {
+  testWidgets('HR designation users get the overview and the punch card', (tester) async {
+    final hr = _FakeHrRepository();
+    await _pump(tester, const HrDashboardScreen(), user: _hrUser, hr: hr);
+
+    expect(_kpis(tester), hasLength(12));
+    expect(find.text('Attendance Overview'), findsOneWidget);
+    expect(find.text('Punch Out'), findsOneWidget);
+    expect(hr.calls, containsAll(['employees', 'me-context']));
+    expect(tester.takeException(), isNull);
+  });
+
+  test('HR dashboard stats port the web formulas', () {
     // m1 / h1
     expect(m1(null), '—');
     expect(m1(''), '—');
@@ -405,129 +527,204 @@ void main() {
     expect(h1(null), '—');
     expect(h1('2026-12-05'), '05 Dec 2026');
 
-    // Staff: KPIs (Sales & Marketing vs the rest), department filter, salary fallback.
-    final staff = [
-      ..._employees.map(Employee.new),
-      Employee({'_id': 'e3', 'name': 'Mala', 'department': 'Marketing', 'salary': 18000, 'bankVerified': true}),
-      Employee({'_id': 'e4', 'name': 'Arun', 'department': '', 'basicSalary': 0}),
-    ];
-    final kpi = StaffKpis(staff);
-    expect([kpi.total, kpi.sales, kpi.ops, kpi.verified], [4, 2, 2, 2]);
-    expect(staffForDepartment(staff, 'Accounts').map((e) => e.name), ['Karthik Selvam']);
-    expect(staffForDepartment(staff, 'All'), hasLength(4));
-    expect(staffSalaryText(staff[2]), '₹18,000');
-    expect(staffSalaryText(staff[3]), '—');
-    final body = staffSaveBody(
-      name: ' Ravi ',
-      designation: 'Driver',
-      department: '',
-      mobile: '9000000001',
-      email: '',
-      joiningDate: '',
-      salary: '',
-      target: '',
-      incentiveRule: '',
-      bankVerified: false,
-      status: 'Active',
-      bankDetails: const {},
+    // Today: last year's rows and the undated permission are left out; assets
+    // are never filtered.
+    final s = _stats();
+    expect(
+      [
+        s.totalEmployees,
+        s.activeEmployees,
+        s.totalInterviews,
+        s.selectedCandidates,
+        s.presentCount,
+        s.lateCount,
+        s.halfDayCount,
+        s.absentCount,
+        s.leaveAttCount,
+        s.pendingLeaves,
+        s.pendingPermissions,
+        s.totalAssets,
+        s.availableAssets,
+        s.allocatedAssets,
+        s.pendingAssetRequests,
+        s.pendingReturns,
+      ],
+      [2, 1, 3, 1, 2, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1],
     );
-    expect(body['name'], 'Ravi');
-    expect(body['department'], 'Operations');
-    expect(body['basicSalary'], 0);
-    expect(body.containsKey('target'), isTrue);
-    expect(body['target'], isNull);
-    expect(body.containsKey('email'), isFalse);
-
-    // Attendance: status filter and the Total Staff fallback.
-    final att = [
-      AttendanceEntry({'_id': 'a1', 'status': 'Late'}),
-      AttendanceEntry({'_id': 'a2', 'status': 'Present'}),
-    ];
-    expect(attendanceForStatus(att, 'Late').map((r) => r.id), ['a1']);
-    expect(attendanceTotalStaff({'totalEmployees': 0}, 7), 7);
-    expect(attendanceTotalStaff({'totalEmployees': 9}, 7), 9);
-    expect(findEmployee(staff, {'employee': 'e2'})?.name, 'Karthik Selvam');
-    expect(findEmployee(staff, {'employeeId': 'EMP-1001'})?.name, 'Priya Raman');
-
-    // Payroll: filters, KPIs (pending = Pending Approval + Approved), pre-fill and net.
-    final pay = [
-      PayrollEntry({'month': 'Dec 2026', 'netPay': 50000, 'status': 'Paid'}),
-      PayrollEntry({'month': 'Dec 2026', 'netPay': 20000, 'status': 'Approved'}),
-      PayrollEntry({'month': 'Dec 2026', 'netPay': 10000, 'status': 'Pending Approval'}),
-      PayrollEntry({'month': 'Nov 2026', 'netPay': 5000, 'status': 'Hold'}),
-    ];
-    final pk = PayrollKpis(payrollFiltered(pay, month: 'Dec 2026', status: 'All'));
-    expect([pk.totalOutlay, pk.paidAmount, pk.pendingAmount, pk.count], [80000, 50000, 30000, 3]);
-    expect(payrollFiltered(pay, month: 'All', status: 'Hold'), hasLength(1));
-    final pre = payrollPrefill(Employee({'basicSalary': 42000, 'allowances': 4000}));
-    expect([pre.basic, pre.allowances, pre.deductions, pre.netPay], [42000, 4000, 1680, 44320]);
-    expect(payrollPrefill(Employee({'salary': 12000})).deductions, 0);
-    expect(payrollNet('30000', '2000', '500', '1500'), 31000);
-    expect(webMonthOptions(['Dec 2026', 'Aug 2026', '']), ['All', 'Aug 2026', 'Sep 2026', 'Oct 2026', 'Dec 2026']);
-
-    // Incentives: filters, KPIs over every loaded claim, reward rate text.
-    final claims = [
-      IncentiveClaim({'month': 'Dec 2026', 'incentiveAmount': 8500, 'status': 'Pending Approval'}),
-      IncentiveClaim({'month': 'Dec 2026', 'incentiveAmount': 4000, 'status': 'Approved'}),
-      IncentiveClaim({'month': 'Dec 2026', 'incentiveAmount': 1000, 'status': 'Disbursed'}),
-      IncentiveClaim({'month': 'Nov 2026', 'incentiveAmount': 700, 'status': 'Rejected'}),
-    ];
-    final ik = IncentiveKpis(claims, 3);
-    expect([ik.totalAmount, ik.approvedAmount, ik.pendingAmount, ik.activeRules], [14200, 5000, 8500, 3]);
-    expect(incentiveClaimsFiltered(claims, month: 'Dec 2026', status: 'Approved'), hasLength(1));
-    expect(incentiveRateText(IncentiveRule({'rateType': 'Percentage', 'rateValue': 1.5})), '1.5%');
-    expect(incentiveRateText(IncentiveRule({'rateType': 'Fixed Amount', 'rateValue': 1500})), '₹1500');
-
-    // Dashboard: attendanceStatusData, or the Present / Absent fallback.
-    expect(hrAttendanceStatus(HrStats({'presentCount': 3, 'absentCount': 1})).map((d) => '${d.label} ${d.value}'), [
-      'Present 3.0',
-      'Absent / Leave 1.0',
+    expect(s.attendanceChart.map((r) => (r.$1, r.$2)), [
+      ('Present', 2),
+      ('Late', 1),
+      ('Half Day', 1),
+      ('Absent', 1),
+      ('Leave', 1),
     ]);
-    expect(hrAttendanceStatus(HrStats({'attendanceStatusData': []})), isEmpty);
+    expect(s.interviewChart, [('Selected', 1), ('Scheduled', 1), ('Unknown', 1)]);
+    // A blank asset status counts as Available in the chart, not in the KPI.
+    expect(s.assetStatusChart, [
+      ('Allocated', 1, hrDashboardChartColors[0]),
+      ('Available', 2, hrDashboardChartColors[1]),
+    ]);
+    expect(s.designationChart, [('Sales Manager', 1), ('Accountant', 1)]);
+
+    // A custom range on last year's day picks only those rows.
+    final day = DateTime(DateTime.now().year - 1, 6, 1);
+    final past = _stats(
+      range: DatePresetValue(DatePreset.custom, DateTimeRange(start: day, end: day)),
+    );
+    expect(
+      [past.totalEmployees, past.selectedCandidates, past.presentCount, past.pendingLeaves, past.pendingPermissions],
+      [1, 1, 1, 1, 0],
+    );
+    expect([past.totalAssets, past.pendingAssetRequests, past.pendingReturns], [3, 0, 0]);
+
+    // Designations: the six biggest, ties in first-seen order, "Unassigned" when blank.
+    final staff = [
+      for (final d in ['A', 'B', 'B', 'C', '', 'D', 'E', 'F', 'G', 'C', 'C'])
+        <String, dynamic>{'designation': d, 'dateOfJoining': _todayKey},
+    ];
+    final ds = HrDashboardStats(
+      employees: staff,
+      interviews: const [],
+      attendance: const [],
+      leaves: const [],
+      permissions: const [],
+      assets: const [],
+      assetRequests: const [],
+      assetReturns: const [],
+      inRange: (_) => true,
+    );
+    expect(ds.designationChart, [('C', 3), ('B', 2), ('A', 1), ('Unassigned', 1), ('D', 1), ('E', 1)]);
+    expect(ds.interviewChart, isEmpty);
+    expect(ds.assetStatusChart, isEmpty);
+
+    // STATUS_TAG_COLOR, the leave dates and the employee label.
+    expect(hrStatusTagColor('Pending'), const Color(0xFFD46B08));
+    expect(hrStatusTagColor('Approved'), const Color(0xFF389E0D));
+    expect(hrStatusTagColor('Resigned'), const Color(0xFFD4380D));
+    expect(hrStatusTagColor('Selected'), isNull);
+    expect(hrLeaveDates({'fromDate': '2026-12-05', 'toDate': '2026-12-07'}), '05 Dec – 07 Dec');
+    expect(hrLeaveDates({'fromDate': '2026-12-05', 'toDate': '2026-12-05'}), '05 Dec');
+    expect(hrLeaveDates({}), '—');
+    expect(hrLeaveDates({'fromDate': 'soon'}), 'Invalid Date');
+    expect(hrEmployeeLabel({'firstName': 'Priya', 'lastName': 'Raman', 'name': 'P'}), 'Priya Raman');
+    expect(hrEmployeeLabel({'name': 'Ravi', 'employeeId': 'EMP-9'}), 'Ravi');
+    expect(hrEmployeeLabel({'employeeId': 'EMP-9'}), 'EMP-9');
+    expect(hrEmployeeLabel({}), '—');
+
+    // canViewHrOverview.
+    Permissions perms(Json user) => Permissions.of(AppUser(user, SessionType.staff));
+    Json withSub(String key) => {
+      ..._staffUser,
+      'permissions': [
+        {
+          'module': 'hr-management',
+          'submodules': [
+            {
+              'key': key,
+              'actions': {'view': true},
+            },
+          ],
+        },
+      ],
+    };
+    expect(hrCanViewOverview(perms(_superAdmin)), isTrue);
+    expect(hrCanViewOverview(perms(_hrUser)), isTrue);
+    expect(hrCanViewOverview(perms(withSub('hr-employees'))), isTrue);
+    expect(hrCanViewOverview(perms(withSub('hr-interviews'))), isTrue);
+    expect(hrCanViewOverview(perms(withSub('hr-assets'))), isTrue);
+    expect(hrCanViewOverview(perms(_staffUser)), isFalse);
   });
 
-  testWidgets('attendance shows the web KPI cards and row fields', (tester) async {
-    await _pump(tester, const AttendanceScreen());
+  test('punch card helpers port attendanceCalculations.js and locationService.js', () {
+    // validateBranchGeofence: the web's messages, the 250 m default radius.
+    const branch = {'branchName': 'Erode', 'branchId': 'BR-01', 'latitude': 11.341, 'longitude': 77.7172};
+    expect(
+      hrValidateBranchGeofence(employee: {'branch': ''}, branches: const [branch], lat: 0, lng: 0).error,
+      'No branch is assigned to your employee profile. Please contact HR.',
+    );
+    expect(
+      hrValidateBranchGeofence(employee: {'branch': 'Salem'}, branches: const [branch], lat: 0, lng: 0).error,
+      'Assigned branch "Salem" was not found in HR Branch Settings.',
+    );
+    expect(
+      hrValidateBranchGeofence(
+        employee: {'branch': 'erode'},
+        branches: const [
+          {'branchName': 'Erode'},
+        ],
+        lat: 0,
+        lng: 0,
+      ).error,
+      'Coordinates are not configured for branch "Erode". Please contact HR.',
+    );
+    final here = hrValidateBranchGeofence(
+      employee: {'branch': 'BR-01'},
+      branches: const [branch],
+      lat: 11.341,
+      lng: 77.7172,
+    );
+    expect((here.valid, here.distanceMeters, here.allowedRadiusMeters, here.error), (true, 0, 250, ''));
+    final far = hrValidateBranchGeofence(
+      employee: {'branch': 'Erode'},
+      branches: const [branch],
+      lat: 11.351,
+      lng: 77.7172,
+    );
+    expect(far.valid, isFalse);
+    expect(far.error, 'Outside permitted radius: you are 1112m away from Erode (allowed: 250m).');
+    final wide = hrValidateBranchGeofence(
+      employee: {'branch': 'Erode'},
+      branches: const [
+        {...branch, 'allowedRadiusMeters': 1500},
+      ],
+      lat: 11.351,
+      lng: 77.7172,
+    );
+    expect((wide.valid, wide.distanceMeters), (true, 1112));
 
-    for (final label in ['Total Staff', 'Present', 'Late', 'Absent', 'On Duty', 'Delayed', 'Off / Leave']) {
-      expect(find.text(label), findsWidgets, reason: label);
-    }
-    expect(find.text('Priya Raman'), findsOneWidget);
-    expect(find.text('09:42 AM'), findsOneWidget);
-    // Mobile-only extras are gone: no search, no "Unlogged" cell, no punch-in card.
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('Unlogged'), findsNothing);
-    expect(find.text('Punch In'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+    // formatAddress / reverseGeocodeCoords.
+    expect(
+      hrFormatAddress(road: 'Perundurai Road', area: 'Perundurai Road', city: 'Erode', pincode: '638011'),
+      'Perundurai Road, Erode - 638011',
+    );
+    expect(hrFormatAddress(), 'Tamil Nadu');
+    expect(hrFormatAddress(state: 'Kerala'), 'Kerala');
+    expect(
+      hrPunchAddress(11.3, 77.7, {
+        'address': {
+          'road': 'Brough Road',
+          'suburb': 'Veerappanchatram',
+          'city': 'Erode',
+          'postcode': '638004',
+          'state': 'Tamil Nadu',
+          'country': 'India',
+        },
+      }),
+      'Brough Road, Veerappanchatram, Erode - 638004, Tamil Nadu, India',
+    );
+    expect(hrPunchAddress(11.3, 77.7, null), 'Tamil Nadu, India');
 
-  testWidgets('payroll shows full rupee KPIs and the payslip sheet', (tester) async {
-    await _pump(tester, const PayrollScreen());
+    // todaySelfRecord, check-in / check-out and the break timer.
+    final today = HrPunchState.find(_attendance, 'EMP-1001', _todayKey);
+    expect(today.record?['_id'], 'a1');
+    expect((today.checkInTime, today.checkOutTime, today.isBreakActive), ('09:12', '', false));
+    expect(HrPunchState.find(_attendance, 'EMP-1001', '2000-01-01').record, isNull);
+    final legacy = HrPunchState({'punchIn': '09:40 AM', 'punchOut': '—'});
+    expect((legacy.checkInTime, legacy.checkOutTime), ('09:40 AM', ''));
+    final start = DateTime(2026, 12, 22, 13);
+    final onBreak = HrPunchState({'activeBreakStart': '13:00', 'activeBreakStartAt': start.toIso8601String()});
+    expect(onBreak.isBreakActive, isTrue);
+    expect(onBreak.breakElapsed(start.add(const Duration(minutes: 2, seconds: 5))), '02:05');
+    expect(HrPunchState({'activeBreakStart': '13:00'}).breakElapsed(start), 'Active');
+    expect(today.breakElapsed(start), '');
 
-    expect(find.text('Total Net Outlay'), findsOneWidget);
-    expect(find.text('₹52,820'), findsWidgets);
-    expect(find.text('+₹8,500'), findsOneWidget);
-    expect(find.text('−₹1,680'), findsOneWidget);
-    expect(find.text('All Months'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Actions'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('View Payslip'));
-    await tester.pumpAndSettle();
-    expect(find.text('NET TAKE HOME PAY'), findsOneWidget);
-    expect(find.text('Salary Statement for Dec 2026'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('incentives tabs carry the web titles and counts', (tester) async {
-    await _pump(tester, const IncentivesScreen());
-
-    expect(find.text('Staff Incentive Claims & Records (1)'), findsOneWidget);
-    expect(find.text('Incentive Scheme Rules (1)'), findsOneWidget);
-    expect(find.text('₹8,500'), findsWidgets);
-    expect(find.text('110%'), findsOneWidget);
-    expect(find.text('Log Incentive Claim'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    // Hidden for SuperAdmin, Vendor and Agent.
+    expect(hrPunchCardVisible(signedIn: true, isSuperAdmin: false, normDesignation: 'HR'), isTrue);
+    expect(hrPunchCardVisible(signedIn: true, isSuperAdmin: false, normDesignation: ''), isTrue);
+    expect(hrPunchCardVisible(signedIn: true, isSuperAdmin: true, normDesignation: ''), isFalse);
+    expect(hrPunchCardVisible(signedIn: true, isSuperAdmin: false, normDesignation: 'Vendor'), isFalse);
+    expect(hrPunchCardVisible(signedIn: true, isSuperAdmin: false, normDesignation: 'Agent'), isFalse);
+    expect(hrPunchCardVisible(signedIn: false, isSuperAdmin: false, normDesignation: 'HR'), isFalse);
   });
 
   testWidgets('accounts dashboard derives KPIs and invoices from today\'s orders', (tester) async {
@@ -757,13 +954,6 @@ void main() {
   // 832 px at 2.6 dpr = 320 dp, the narrowest phones in use.
   for (final (name, screen) in [
     ('HR dashboard', const HrDashboardScreen() as Widget),
-    ('staff directory', const StaffListScreen()),
-    ('attendance register', const AttendanceScreen()),
-    ('payroll', const PayrollScreen()),
-    ('incentive claims', const IncentivesScreen()),
-    ('incentive schemes', const IncentivesScreen(initialTab: 'rules')),
-    ('payroll form', const PayrollFormScreen()),
-    ('incentive claim form', const IncentiveClaimFormScreen()),
     ('accounts dashboard', const AccountsDashboardScreen()),
     ('payment approvals', AccountsManageScreen(initialTab: 'approvals', ledger: _seededLedger())),
     ('sales tab', AccountsManageScreen(initialTab: 'sales', ledger: _seededLedger())),
@@ -777,4 +967,11 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('HR dashboard with the punch card fits a 320 dp phone', (tester) async {
+    await _pump(tester, const HrDashboardScreen(), width: 832, user: _staffUser);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Punch Out'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
