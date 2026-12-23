@@ -499,6 +499,8 @@ void main() {
     expect(find.text('Sales Manager'), findsOneWidget);
     expect(find.text('Erode'), findsOneWidget);
     expect(find.textContaining('Current Time: ', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Punch In: 09:12 AM', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Punch Out: ', findRichText: true), findsNothing);
     expect(find.textContaining('0 / 45 mins', findRichText: true), findsOneWidget);
     expect(find.textContaining('Brough Road, Erode - 638004, Tamil Nadu, India', findRichText: true), findsOneWidget);
     expect(find.text('Leave Request'), findsOneWidget);
@@ -717,6 +719,18 @@ void main() {
     expect(onBreak.breakElapsed(start.add(const Duration(minutes: 2, seconds: 5))), '02:05');
     expect(HrPunchState({'activeBreakStart': '13:00'}).breakElapsed(start), 'Active');
     expect(today.breakElapsed(start), '');
+
+    // The day's breaks: the finished ones, and when the running one began.
+    expect(today.breaks, isEmpty);
+    expect(today.activeBreakStartTime, '');
+    expect(onBreak.activeBreakStartTime, '13:00');
+    final breaks = HrPunchState({
+      'breaks': [
+        {'startTime': '11:00', 'endTime': '11:10', 'durationMinutes': 10},
+        {'startTime': '16:00', 'endTime': '16:15', 'durationMinutes': 15},
+      ],
+    }).breaks;
+    expect(breaks.map((b) => (b['startTime'], b['endTime'])), [('11:00', '11:10'), ('16:00', '16:15')]);
 
     // Hidden for SuperAdmin, Vendor and Agent.
     expect(hrPunchCardVisible(signedIn: true, isSuperAdmin: false, normDesignation: 'HR'), isTrue);

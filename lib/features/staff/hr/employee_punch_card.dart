@@ -15,6 +15,7 @@ import '../../../state/auth_controller.dart';
 import '../../../widgets/common.dart';
 import '../widgets/map_location_picker.dart' show reverseGeocodeSpot;
 import '../widgets/staff_widgets.dart';
+import 'attendance/attendance_models.dart' show formatTime12h;
 import 'face/face_api.dart';
 import 'face/face_enrollment.dart';
 import 'face/face_scan_screen.dart';
@@ -24,10 +25,11 @@ import 'hr_repository.dart';
 // The web's EmployeePunchCard (components/elements/forpanel), shown on the HR
 // dashboard: the signed-in employee's name, ID, designation and branch, a
 // live clock, today's break minutes and location, and the Leave Request,
-// Punch In / Punch Out and Start / End Break buttons. Punching checks the
-// phone's location against the branch geofence (utils/attendanceCalculations
-// .js) before calling /attendance/punch-in or /punch-out. Hidden for
-// SuperAdmin, Vendor and Agent.
+// Punch In / Punch Out and Start / End Break buttons. Mobile also lists the
+// punch-in / punch-out time and each break of the day, as the web's
+// attendance day details do. Punching checks the phone's location against
+// the branch geofence (utils/attendanceCalculations.js) before calling
+// /attendance/punch-in or /punch-out. Hidden for SuperAdmin, Vendor and Agent.
 //
 // Mobile only (as in the EktaHR app), following the shift's switches in HR
 // Settings: with Allow Selfie on, every punch and break needs a live face
@@ -361,6 +363,13 @@ class HrPunchState {
   String get checkOutTime => _time('checkOutTime', 'punchOut');
   bool get isBreakActive => record != null && _jsOr(record!, const ['activeBreakStart']) != null;
 
+  /// Today's finished breaks, oldest first: `startTime`, `endTime` ("HH:mm")
+  /// and `durationMinutes`. The running break is only in `activeBreakStart`.
+  List<Json> get breaks => asJsonList(record?['breaks']);
+
+  /// When the running break began ("HH:mm"); '' when not on a break.
+  String get activeBreakStartTime => isBreakActive ? '${_jsOr(record!, const ['activeBreakStart'])}' : '';
+
   /// `activeBreakElapsedText`: "mm:ss" since the break began, or "Active".
   String breakElapsed(DateTime now) {
     if (!isBreakActive) return '';
@@ -681,6 +690,37 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
     }
   }
 
+  /// A line of the card with its leading [icon].
+  Widget _iconLine(IconData icon, Color color, TextStyle style, List<InlineSpan> spans) => Text.rich(
+    TextSpan(
+      style: style,
+      children: [
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Icon(icon, size: 15, color: color),
+          ),
+        ),
+        ...spans,
+      ],
+    ),
+  );
+
+  /// One break under the Break line: its [times] and [note] (minutes taken).
+  Widget _breakTimes(String times, String note, TextStyle strong, TextStyle muted) => Padding(
+    padding: const EdgeInsets.only(left: 21, top: 3),
+    child: Text.rich(
+      TextSpan(
+        style: muted.copyWith(fontSize: 12.5),
+        children: [
+          TextSpan(text: times, style: strong.copyWith(fontSize: 12.5)),
+          TextSpan(text: '  ($note)'),
+        ],
+      ),
+    ),
+  );
+
   /// `defaultBranchLocationText`.
   String _defaultLocation(Json? record, Json? branch, Json user, Json employee) {
     final base =
@@ -751,72 +791,57 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
                 label: branchLabel,
                 color: branch != null ? const Color(0xFF531DAB) : c.textMuted,
               ),
-              // The shift asks for a selfie: registration and face status.
-              if (ShiftAttendanceRules.of(_ctx).allowSelfie)
-                GestureDetector(
-                  onTap: () => context.push('/staff/hr/face-attendance'),
-                  child: const _IconPill(
-                    icon: Icons.face_retouching_natural_outlined,
-                    label: 'Face ID',
-                    color: Color(0xFF0E7490),
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 10),
-          Text.rich(
-            TextSpan(
-              style: muted,
-              children: [
-                const WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: Padding(
-                    padding: EdgeInsets.only(right: 6),
-                    child: Icon(Icons.schedule_rounded, size: 15, color: orange),
-                  ),
-                ),
-                const TextSpan(text: 'Current Time: '),
-                TextSpan(text: DateFormat('dd MMM yyyy · hh:mm:ss a').format(_now), style: strong),
-              ],
-            ),
-          ),
+          _iconLine(Icons.schedule_rounded, orange, muted, [
+            const TextSpan(text: 'Current Time: '),
+            TextSpan(text: DateFormat('dd MMM yyyy · hh:mm:ss a').format(_now), style: strong),
+          ]),
           if (checkIn.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _iconLine(Icons.login_rounded, green, muted, [
+              const TextSpan(text: 'Punch In: '),
+              TextSpan(text: formatTime12h(checkIn), style: strong),
+              if (checkOut.isNotEmpty) ...[
+                const TextSpan(text: '   Punch Out: '),
+                TextSpan(text: formatTime12h(checkOut), style: strong),
+              ],
+            ]),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text.rich(
-                  TextSpan(
-                    style: muted,
-                    children: [
-                      const TextSpan(text: 'Break: '),
-                      TextSpan(text: '${_js(totalBreak)} / ${_js(allowance)} mins', style: strong),
-                    ],
-                  ),
-                ),
+                _iconLine(Icons.coffee_outlined, gold, muted, [
+                  const TextSpan(text: 'Break: '),
+                  TextSpan(text: '${_js(totalBreak)} / ${_js(allowance)} mins', style: strong),
+                ]),
                 if (onBreak) Pill('On Break ($elapsed)', color: gold, dense: true),
               ],
             ),
+            // Each break of the day, under the total.
+            for (final b in state.breaks)
+              _breakTimes(
+                '${formatTime12h(b['startTime'])} – ${formatTime12h(b['endTime'])}',
+                '${_js(b['durationMinutes'] ?? 0)} mins',
+                strong,
+                muted,
+              ),
+            if (onBreak)
+              _breakTimes(
+                '${formatTime12h(state.activeBreakStartTime)} – now',
+                'on break',
+                strong.copyWith(color: gold),
+                muted,
+              ),
           ],
           const SizedBox(height: 6),
-          Text.rich(
-            TextSpan(
-              style: muted,
-              children: [
-                const WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: Padding(
-                    padding: EdgeInsets.only(right: 6),
-                    child: Icon(Icons.location_on_outlined, size: 15, color: orange),
-                  ),
-                ),
-                const TextSpan(text: 'Location: '),
-                TextSpan(text: _liveAddress ?? _defaultLocation(record, branch, raw, employee), style: strong),
-              ],
-            ),
-          ),
+          _iconLine(Icons.location_on_outlined, orange, muted, [
+            const TextSpan(text: 'Location: '),
+            TextSpan(text: _liveAddress ?? _defaultLocation(record, branch, raw, employee), style: strong),
+          ]),
           const SizedBox(height: 14),
           Wrap(
             spacing: 8,
