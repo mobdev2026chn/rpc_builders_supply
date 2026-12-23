@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -500,11 +499,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> with TickerProvider
         title: const LiveTitle(Text('Attendance')),
         flexibleSpace: const AppBarSkyline(),
         actions: [
-          IconButton(
-            tooltip: 'Face Attendance',
-            icon: const Icon(Icons.face_retouching_natural_outlined),
-            onPressed: () => context.push('/staff/hr/face-attendance'),
-          ),
           ExportMenuButton(enabled: d != null, onExport: (csv) => _export(csv, daily, leaves)),
         ],
         bottom: TabBar(
@@ -527,7 +521,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> with TickerProvider
           ? (_error != null ? MessageView.error(_error!, onRetry: _load) : const LoadingView())
           : Column(
               children: [
-                _filterBar(c, fields),
+                // The calendar is always the employee's own month: no filters.
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  alignment: Alignment.topCenter,
+                  child: _tab == 'calendar' ? const SizedBox(width: double.infinity) : _filterBar(c, fields),
+                ),
                 Expanded(
                   child: TabBarView(
                     controller: _tabs,

@@ -24,39 +24,6 @@ class AntTag extends StatelessWidget {
   Widget build(BuildContext context) => Pill(text, color: antColor(color, context.panel), dense: dense);
 }
 
-/// antd `<Badge status=… text=…>`: a coloured dot and a label.
-class AntBadge extends StatelessWidget {
-  const AntBadge(this.text, this.status, {super.key, this.size = 10});
-  final String text;
-  final String status;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.panel;
-    final color = status == 'default' ? c.textSubtle : antColor(status, c);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 3),
-        Flexible(
-          child: Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppFonts.panel(size: size, color: c.textSecondary),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// antd `<Alert>`: an icon, a message, an optional description and action.
 class AttAlert extends StatelessWidget {
   const AttAlert({super.key, required this.message, this.description, this.warning = false, this.action});
