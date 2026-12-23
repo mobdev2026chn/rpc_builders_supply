@@ -61,13 +61,12 @@ class AuthController extends ChangeNotifier {
 
   // ─── Session restore ──────────────────────────────────────────────────────
 
-  /// Reads the saved session. [hold] keeps the splash screen up at least that
-  /// long, so its opening animation plays out however fast the phone reads.
-  Future<void> restore({Duration hold = Duration.zero}) async {
-    final shown = Future<void>.delayed(hold);
+  /// Reads the saved session. The result waits for [hold], if given, which
+  /// keeps the splash screen up until its opening has played out.
+  Future<void> restore({Future<void>? hold}) async {
     final token = await _store.readToken();
     final cached = AppUser.decode(await _store.readUser());
-    await shown;
+    if (hold != null) await hold;
     if (token == null || token.isEmpty || cached == null) {
       _setSignedOut();
       return;

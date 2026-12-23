@@ -53,10 +53,17 @@ Future<void> main() async {
   // stays up until its opening has played, unless the phone asks for reduced
   // motion.
   final still = WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
-  auth.restore(hold: still ? Duration.zero : SplashScreen.intro + const Duration(milliseconds: 250));
+  auth.restore(hold: still ? null : _splashPlayed());
 
   // Push notifications (off until Firebase is configured: firebase_options.dart).
   unawaited(push.start());
   // Phone notifications for new RPC notifications (the server has no push).
   unawaited(alerts.start());
 }
+
+/// The splash's opening has played on screen and the finished scene has
+/// shown for a moment. Capped, so a splash that never draws can't hold the
+/// app up.
+Future<void> _splashPlayed() => SplashScreen.played
+    .timeout(const Duration(seconds: 10), onTimeout: () {})
+    .then((_) => Future<void>.delayed(const Duration(milliseconds: 700)));

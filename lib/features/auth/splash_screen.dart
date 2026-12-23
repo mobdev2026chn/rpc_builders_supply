@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -25,9 +26,14 @@ import '../../widgets/motion.dart';
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
-  /// How long the opening runs. main.dart keeps the splash up at least this
-  /// long so it plays out.
+  /// How long the opening runs.
   static const intro = Duration(milliseconds: 1750);
+
+  /// Completes once the opening has played on screen (at once with reduced
+  /// motion). main.dart keeps the splash up until then, counted from the
+  /// splash's own first frame, which a cold start can delay by a second or more.
+  static Future<void> get played => _played.future;
+  static final _played = Completer<void>();
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -56,8 +62,14 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     final t = _base + elapsed.inMicroseconds / 1e6;
     _clock.value = t;
     _opening.value = math.min(t, _end);
+    if (t < _end) return;
+    _markPlayed();
     // Widget tests turn looping motion off: stop once the opening is done.
-    if (!AmbientMotion.enabled && t >= _end) _ticker.stop();
+    if (!AmbientMotion.enabled) _ticker.stop();
+  }
+
+  void _markPlayed() {
+    if (!SplashScreen._played.isCompleted) SplashScreen._played.complete();
   }
 
   @override
@@ -67,6 +79,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     if (_still) {
       if (_ticker.isActive) _ticker.stop();
       _opening.value = _end;
+      _markPlayed();
     } else if (!_ticker.isActive && (AmbientMotion.enabled || _opening.value < _end)) {
       _base = _clock.value;
       _ticker.start();
@@ -75,6 +88,8 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    // Nothing should keep waiting on a splash that is gone.
+    _markPlayed();
     _ticker.dispose();
     _clock.dispose();
     _opening.dispose();
