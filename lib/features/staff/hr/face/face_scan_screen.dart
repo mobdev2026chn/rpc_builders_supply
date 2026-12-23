@@ -155,8 +155,14 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
   static const _initTimeout = Duration(seconds: 8);
   static const _stuckAfter = Duration(seconds: 20);
 
+  /// After a refused photo no new one is taken for this long, so the reason
+  /// on the red banner can be read (it stays until the next photo).
+  static const _errorHold = Duration(seconds: 5);
+
   Timer? _initTimer;
   Timer? _stuckTimer;
+  Timer? _holdTimer;
+  bool _holding = false;
   bool _cameraReady = false;
   bool _showTimeout = false;
   bool _showStuck = false;
@@ -182,6 +188,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
   void dispose() {
     _initTimer?.cancel();
     _stuckTimer?.cancel();
+    _holdTimer?.cancel();
     super.dispose();
   }
 
@@ -228,7 +235,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
       final face = await FaceDetection.detectLive(image);
       if (face == null || !mounted) return;
       final guidance = FaceScanRules.guidance(face);
-      _goodFrames = guidance.ready ? _goodFrames + 1 : 0;
+      _goodFrames = guidance.ready && !_holding ? _goodFrames + 1 : 0;
       if (guidance != _guidance || face.count != _liveFaces) {
         setState(() {
           _guidance = guidance;
@@ -289,6 +296,14 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
       _scanError = issue;
       _resetScan();
     });
+    _holdCapture();
+  }
+
+  /// Live guidance carries on, but no photo is taken for [_errorHold].
+  void _holdCapture() {
+    _holding = true;
+    _holdTimer?.cancel();
+    _holdTimer = Timer(_errorHold, () => _holding = false);
   }
 
   void _resetScan() {
