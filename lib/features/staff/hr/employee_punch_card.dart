@@ -52,13 +52,19 @@ double hrDistanceMeters(num lat1, num lon1, num lat2, num lon2) {
   return r * c;
 }
 
-/// `resolveEmployeeBranch`: the branch named (or id'd) on the employee.
+/// `resolveEmployeeBranch`: the branch named (or id'd, or district-matched)
+/// on the employee (`branch` or `workLocation`).
 Json? hrResolveEmployeeBranch(Json employee, List<Json> branches) {
-  final b = str(employee, const ['branch']);
+  final b = str(employee, const ['branch', 'workLocation']);
   if (b.isEmpty) return null;
   final key = b.trim().toLowerCase();
   for (final br in branches) {
     if (str(br, const ['branchName']).toLowerCase() == key || str(br, const ['branchId']).toLowerCase() == key) {
+      return br;
+    }
+  }
+  for (final br in branches) {
+    if (str(br, const ['district']).toLowerCase() == key) {
       return br;
     }
   }
@@ -469,11 +475,7 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
   Json? _branch(Json employee) {
     final b = _ctx['branch'];
     if (b is Map && b.isNotEmpty) return asJson(b);
-    final key = str(employee, const ['branch']).toLowerCase();
-    for (final br in _branches) {
-      if (str(br, const ['branchName']).toLowerCase() == key) return br;
-    }
-    return null;
+    return hrResolveEmployeeBranch(employee, _branches);
   }
 
   String _hhmm() => DateFormat('HH:mm').format(DateTime.now());
@@ -563,19 +565,18 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
   }
 
   /// Location, geofence and live face check for [title] ([hrVerifyAttendance]),
-  /// as the shift's switches set them. Punches always send a location fix: the
-  /// server's punch-in / punch-out check the branch geofence themselves.
+  /// strictly following the active shift's `Allow Geolocation` and
+  /// `Allow Selfie` settings from HR Settings.
   Future<HrAttendanceFix?> _verify({
     required HrRepository repo,
     required String title,
     required String faceAction,
-    required bool isPunch,
     required Json employee,
   }) async {
     final rules = await _rules(repo);
     if (!mounted) return null;
     return hrVerifyAttendance(
-      locate: isPunch || rules.allowGeolocation,
+      locate: rules.allowGeolocation,
       checkGeofence: rules.allowGeolocation,
       position: () async {
         final pos = await _currentPosition();
@@ -607,16 +608,17 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
         repo: repo,
         title: isIn ? 'Punch In' : 'Punch Out',
         faceAction: faceAction,
-        isPunch: true,
         employee: employee,
       );
       if (fix == null) return;
       final geo = fix.geofence;
       final body = {
         'employeeId': str(employee, const ['employeeId']),
-        'latitude': fix.lat,
-        'longitude': fix.lng,
-        'address': fix.address,
+        if (fix.lat != null && fix.lng != null) ...{
+          'latitude': fix.lat,
+          'longitude': fix.lng,
+        },
+        if (fix.address.isNotEmpty) 'address': fix.address,
         if (isIn) 'checkInTime': _hhmm() else 'checkOutTime': _hhmm(),
       };
       try {
@@ -632,13 +634,14 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
             geo?.distanceMeters;
         final fine = _jsOr(saved, const ['fineAmount']);
         if (!mounted) return;
+        final place = branchName.isNotEmpty
+            ? (dist != null ? ' at $branchName (${_js(dist)}m)' : ' at $branchName')
+            : '';
         showSnack(
           context,
           isIn
-              ? (fine != null
-                    ? 'Punched In at $branchName (${_js(dist)}m, Late fine: ₹${_js(fine)}).'
-                    : 'Punched In at $branchName (${_js(dist)}m).')
-              : 'Punched Out at $branchName (${_js(dist)}m). Worked ${_js(saved['totalWorkingHours'] ?? 0)} hrs.',
+              ? (fine != null ? 'Punched In$place (Late fine: ₹${_js(fine)}).' : 'Punched In$place.')
+              : 'Punched Out$place. Worked ${_js(saved['totalWorkingHours'] ?? 0)} hrs.',
         );
       } catch (e) {
         _fail(_err(e, isIn ? 'Unable to Punch In.' : 'Unable to Punch Out.'));
@@ -662,7 +665,6 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
         repo: repo,
         title: ending ? 'End Break' : 'Start Break',
         faceAction: faceAction,
-        isPunch: false,
         employee: employee,
       );
       if (fix == null) return;

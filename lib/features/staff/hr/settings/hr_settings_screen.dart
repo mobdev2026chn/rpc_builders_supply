@@ -304,6 +304,8 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
               ].join(', '),
             ),
             ('Permission Limit', (t) => '${t.maxHoursPerPermission}h/req, ${t.maxHoursPerMonth}h/mo'),
+            ('Allow Geolocation', (t) => t.allowGeolocation ? 'Yes' : 'No'),
+            ('Allow Selfie', (t) => t.allowSelfie ? 'Yes' : 'No'),
             ('Holidays Count', (t) => '${asJsonList(t.raw['holidays']).length}'),
             ('Applied', (t) => t.raw['id'] != null && '${t.raw['id']}' == active ? 'Yes' : 'No'),
           ],
@@ -711,6 +713,10 @@ class _TemplateCard extends StatelessWidget {
                 sub: 'Max ${t.maxRequestsPerMonth} req/mo',
               ),
               _Cell('Deduction & Fine', t.lateArrivalDeductionMode, sub: '${t.fineSlabs.length} fine slab(s)'),
+              _Cell(
+                'Attendance Checks',
+                'Location: ${t.allowGeolocation ? 'Yes' : 'No'} · Selfie: ${t.allowSelfie ? 'Yes' : 'No'}',
+              ),
             ],
           ),
           if (t.leaveTags.isNotEmpty) ...[

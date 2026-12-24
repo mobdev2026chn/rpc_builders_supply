@@ -67,15 +67,24 @@ const _defaultShift = <String, dynamic>{
   'halfDayThresholdHours': 4,
 };
 
+bool _matchesEmployeeShift(String raw, Json s) {
+  final name = sOr(s['shiftName']).trim().toLowerCase();
+  final tpl = sOr(s['templateName']).trim().toLowerCase();
+  final code = sOr(s['shiftCode']).trim().toLowerCase();
+  return (tpl.isNotEmpty && raw == tpl) ||
+      (code.isNotEmpty && raw == code) ||
+      (name.isNotEmpty && (raw == name || raw.contains(name)));
+}
+
 /// `resolveEmployeeShift`: the employee's `workShift`, else a "Day Shift",
 /// else the first shift, else the built-in Day Shift.
 Json resolveEmployeeShift(Json? employee, List<Json> shiftSettings) {
   final active = activeShiftsOf(shiftSettings);
   final pool = active.isNotEmpty ? active : shiftSettings;
-  final raw = sOr(employee?['workShift']).toLowerCase();
+  final raw = sOr(employee?['workShift']).trim().toLowerCase();
   if (raw.isNotEmpty) {
     for (final s in pool) {
-      if (raw.contains(sOr(s['shiftName']).toLowerCase())) return s;
+      if (_matchesEmployeeShift(raw, s)) return s;
     }
   }
   for (final s in pool) {
@@ -86,10 +95,10 @@ Json resolveEmployeeShift(Json? employee, List<Json> shiftSettings) {
 
 /// `currentEmployeeShift` (null without active shifts).
 Json? currentEmployeeShiftOf(Json employee, List<Json> activeShifts) {
-  final raw = sOr(employee['workShift']).toLowerCase();
+  final raw = sOr(employee['workShift']).trim().toLowerCase();
   if (raw.isNotEmpty) {
     for (final s in activeShifts) {
-      if (raw.contains(sOr(s['shiftName']).toLowerCase())) return s;
+      if (_matchesEmployeeShift(raw, s)) return s;
     }
   }
   for (final s in activeShifts) {
@@ -98,12 +107,19 @@ Json? currentEmployeeShiftOf(Json employee, List<Json> activeShifts) {
   return activeShifts.isNotEmpty ? activeShifts.first : null;
 }
 
-/// `resolveEmployeeBranch`: the branch whose name or id is the employee's `branch`.
+/// `resolveEmployeeBranch`: the branch whose name or id is the employee's
+/// `branch` (or `workLocation`), with a district fallback.
 Json? resolveEmployeeBranch(Json employee, List<Json> branches) {
-  if (!truthy(employee['branch'])) return null;
-  final key = js(employee['branch']).trim().toLowerCase();
+  final raw = truthy(employee['branch']) ? employee['branch'] : employee['workLocation'];
+  if (!truthy(raw)) return null;
+  final key = js(raw).trim().toLowerCase();
   for (final b in branches) {
     if (sOr(b['branchName']).trim().toLowerCase() == key || sOr(b['branchId']).trim().toLowerCase() == key) {
+      return b;
+    }
+  }
+  for (final b in branches) {
+    if (sOr(b['district']).trim().toLowerCase() == key) {
       return b;
     }
   }

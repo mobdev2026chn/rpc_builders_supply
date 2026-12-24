@@ -683,6 +683,14 @@ void main() {
       lng: 77.7172,
     );
     expect((wide.valid, wide.distanceMeters), (true, 1112));
+    // Fallback to workLocation and branch district when branch name isn't set.
+    final byDistrict = hrResolveEmployeeBranch(
+      {'workLocation': 'Madurai'},
+      const [
+        {'branchId': 'BRN-003', 'branchName': 'Askeva-Marketing Hub', 'district': 'Madurai'},
+      ],
+    );
+    expect(byDistrict?['branchId'], 'BRN-003');
 
     // formatAddress / reverseGeocodeCoords.
     expect(

@@ -8,10 +8,9 @@ import '../hr_repository.dart';
 // from EHRMS): register the face once, match a live selfie before each punch or
 // break for a one-time face pass, then punch / break with that pass.
 
-/// TEMPORARY: every punch and break asks for the live selfie, whatever the
-/// shift's Allow Selfie switch in HR Settings says. Set to false to follow
-/// the switch again.
-const bool forceSelfieTemporarily = true;
+/// Follows the active shift template's `Allow Selfie` switch from HR Settings
+/// (`allowSelfie` in `/attendance/me-context` and `/attendance/face/status`).
+const bool forceSelfieTemporarily = false;
 
 /// The punch card actions, as the face API names them.
 class FaceAction {

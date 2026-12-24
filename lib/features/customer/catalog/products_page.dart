@@ -25,9 +25,9 @@ bool _isDeal(Product p) {
   return !(v == null || v == false || v == 0 || v == '');
 }
 
-/// The website's products page (`Dye`): "Now browsing" hero, calculator strip,
-/// title with counts, search, sort, active filter chips, then either the
-/// category cards (no filter) or one card per matching product.
+/// The website's products page (`Dye`): title with counts, search, sort, active
+/// filter chips, category cards (no filter) or matching products, then the
+/// "Now browsing" hero and calculator strip in the footer.
 class ProductsPage extends StatefulWidget {
   const ProductsPage({super.key, this.initialQuery = '', this.deals = false});
 
@@ -97,8 +97,6 @@ class _ProductsPageState extends State<ProductsPage> {
           },
           child: CustomScrollView(
             slivers: [
-              if (!_deals) SliverToBoxAdapter(child: _NowBrowsing(image: heroImage)),
-              const SliverToBoxAdapter(child: _CalculatorStrip()),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
@@ -254,6 +252,8 @@ class _ProductsPageState extends State<ProductsPage> {
                     ),
                   ),
                 ),
+              if (!_deals) SliverToBoxAdapter(child: _NowBrowsing(image: heroImage)),
+              const SliverToBoxAdapter(child: _CalculatorStrip()),
               const SliverToBoxAdapter(child: SizedBox(height: 16)),
             ],
           ),

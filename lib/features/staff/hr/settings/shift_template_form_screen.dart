@@ -133,6 +133,8 @@ class _ShiftTemplateFormScreenState extends State<ShiftTemplateFormScreen> {
   String? _missingPunchRule;
   List<String>? _weekOffDays;
   String? _status;
+  bool _allowGeolocation = true;
+  bool _allowSelfie = false;
 
   // 2. Leave
   final List<_LeaveRow> _leaves = [];
@@ -241,6 +243,8 @@ class _ShiftTemplateFormScreenState extends State<ShiftTemplateFormScreen> {
     _missingPunchRule = pick(t['missingPunchRule']);
     _weekOffDays = t['weekOffDays'] is List ? [for (final d in t['weekOffDays'] as List) '$d'] : null;
     _status = pick(t['status']);
+    _allowGeolocation = t['allowGeolocation'] != false;
+    _allowSelfie = t['allowSelfie'] == true;
 
     for (final r in _leaves) {
       r.dispose();
@@ -307,6 +311,8 @@ class _ShiftTemplateFormScreenState extends State<ShiftTemplateFormScreen> {
     'missingPunchRule': ?_missingPunchRule,
     'weekOffDays': ?_weekOffDays,
     'status': ?_status,
+    'allowGeolocation': _allowGeolocation,
+    'allowSelfie': _allowSelfie,
     'leavePolicies': [for (final r in _leaves) r.value()],
     'permissionPolicy': {
       'maxHoursPerPermission': numberOf(_maxHoursPerPermission, min: 0.5, max: 8),
@@ -545,6 +551,18 @@ class _ShiftTemplateFormScreenState extends State<ShiftTemplateFormScreen> {
           value: _status,
           options: hrSettingStatuses,
           onChanged: (v) => _status = v,
+        ),
+        FieldPair(
+          _ToggleField(
+            label: 'Allow Geolocation',
+            value: _allowGeolocation,
+            onChanged: (v) => setState(() => _allowGeolocation = v),
+          ),
+          _ToggleField(
+            label: 'Allow Selfie',
+            value: _allowSelfie,
+            onChanged: (v) => setState(() => _allowSelfie = v),
+          ),
         ),
       ],
     );
@@ -851,6 +869,42 @@ class _TimeField extends StatelessWidget {
           child: Text(text, style: AppFonts.panel(size: 14.5, color: c.textPrimary)),
         ),
       ),
+    );
+  }
+}
+
+class _ToggleField extends StatelessWidget {
+  const _ToggleField({required this.label, required this.value, required this.onChanged});
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.textSecondary),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Switch.adaptive(value: value, activeThumbColor: c.action, onChanged: onChanged),
+            const SizedBox(width: 4),
+            Text(
+              value ? 'Yes' : 'No',
+              style: AppFonts.panel(
+                size: 13,
+                weight: FontWeight.w600,
+                color: value ? c.textPrimary : c.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -471,7 +471,7 @@ class _RulesTabState extends State<_RulesTab> with AutomaticKeepAliveClientMixin
     super.build(context);
     final rules = _rules;
     if (rules == null) {
-      if (_loading) return const LoadingView(message: 'Loading lead assignment rules...');
+      if (_loading) return const LoadingView();
       return MessageView.error(_error ?? 'Error', onRetry: _load);
     }
     final c = context.panel;

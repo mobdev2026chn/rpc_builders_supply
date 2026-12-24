@@ -65,23 +65,24 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await pumpLogin(tester);
 
-    // Customer is the default form.
-    expect(find.text('Customer'), findsOneWidget);
+    // Customer is the default form, with no top mode tabs or theme moon icon.
+    expect(find.text('Customer'), findsNothing);
+    expect(find.byIcon(Icons.dark_mode_outlined), findsNothing);
+    expect(find.byIcon(Icons.light_mode_outlined), findsNothing);
     expect(find.text('RPC Login'), findsOneWidget);
-    expect(find.text('Sign in for live rates, quotes and order tracking.'), findsOneWidget);
     expect(find.text('Sign in as customer'), findsOneWidget);
     expect(find.text('Create an account'), findsOneWidget);
 
-    // RPC Login: staff, agents, vendors and admins.
+    // RPC Login text link below sign-in switches to staff/partner mode.
     await tester.tap(find.text('RPC Login'));
     await _settle(tester);
     expect(find.text('Sign in to RPC workspace'), findsOneWidget);
     expect(find.text('Sign in as customer'), findsNothing);
     expect(find.text('Create an account'), findsNothing);
-    expect(find.text('For RPC staff, agents, vendors and admins.'), findsOneWidget);
+    expect(find.text('Customer Login'), findsOneWidget);
 
     // And back to customer.
-    await tester.tap(find.text('Customer'));
+    await tester.tap(find.text('Customer Login'));
     await _settle(tester);
     expect(find.text('Sign in as customer'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -212,30 +213,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
     expect(values.reduce((a, b) => a > b ? a : b) - values.reduce((a, b) => a < b ? a : b), greaterThan(0.2));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('the moon / sun button switches the card between light and dark', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final theme = ThemeController();
-    await pumpLogin(tester, theme: theme);
-    Color titleColor() => tester.widget<Text>(find.text('Welcome back')).style!.color!;
-
-    // Light: dark text on the white card, and a moon to switch to dark.
-    expect(titleColor(), const Color(0xFF0F172A));
-    await tester.tap(find.byTooltip('Switch to dark mode'));
-    await _settle(tester);
-
-    // Dark: light text on the navy card, a sun to switch back; saved app-wide.
-    expect(theme.isDark, isTrue);
-    expect(titleColor(), const Color(0xFFF8FAFC));
-    expect(find.byTooltip('Switch to light mode'), findsOneWidget);
-    expect((await SharedPreferences.getInstance()).getString('rpc_theme'), 'dark');
-
-    await tester.tap(find.byTooltip('Switch to light mode'));
-    await _settle(tester);
-    expect(theme.isDark, isFalse);
-    expect(titleColor(), const Color(0xFF0F172A));
     expect(tester.takeException(), isNull);
   });
 

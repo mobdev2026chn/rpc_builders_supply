@@ -155,6 +155,9 @@ void main() {
       expect(t.maxHoursPerMonth, '6');
       expect(t.maxRequestsPerMonth, '3');
       expect(t.lateArrivalDeductionMode, 'Slab / Fixed Fine');
+      expect((t.allowGeolocation, t.allowSelfie), (true, false));
+      final custom = ShiftTemplate({'allowGeolocation': false, 'allowSelfie': true});
+      expect((custom.allowGeolocation, custom.allowSelfie), (false, true));
     });
 
     test('HrBranch coordinates, radius and option', () {
@@ -348,6 +351,7 @@ void main() {
       final d = newShiftTemplateDefaults('TPL-003');
       expect(d['templateId'], 'TPL-003');
       expect(d['weekOffDays'], ['Sunday']);
+      expect((d['allowGeolocation'], d['allowSelfie']), (true, false));
       expect((d['leavePolicies'] as List).length, 3);
       expect((d['fineSlabs'] as List).length, 2);
       expect(d.containsKey('applicableWorkingDays'), isFalse);
@@ -377,6 +381,8 @@ void main() {
           'templateId': 'TPL-004',
           'shiftName': ' Night ',
           'shiftCode': ' ngt ',
+          'allowGeolocation': false,
+          'allowSelfie': true,
           'leavePolicies': [
             {'leaveCode': 'cl', 'annualQuota': 12},
           ],
@@ -401,6 +407,7 @@ void main() {
         {'fineType': 'Half-Day Deduction', 'fineAmount': 0},
       ]);
       expect(p['applyImmediately'], isFalse);
+      expect((p['allowGeolocation'], p['allowSelfie']), (false, true));
     });
 
     test('payload for an edit keeps the stored id and name fallback', () {

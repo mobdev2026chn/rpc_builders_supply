@@ -25,7 +25,7 @@ class MyOrdersScreen extends StatelessWidget {
       load: repo.myOrders,
       loading: Scaffold(
         appBar: AppBar(title: const Text(_title)),
-        body: const LoadingView(message: 'Loading your orders...'),
+        body: const LoadingView(),
       ),
       frame: (child) => Scaffold(appBar: AppBar(title: const Text(_title)), body: child),
       builder: (context, orders, reload) {

@@ -143,6 +143,8 @@ class ShiftTemplate {
   String get startTime => jsText(raw['startTime']);
   String get endTime => jsText(raw['endTime']);
   String get status => jsText(raw['status']);
+  bool get allowGeolocation => raw['allowGeolocation'] != false;
+  bool get allowSelfie => raw['allowSelfie'] == true;
   List<Json> get leavePolicies => asJsonList(raw['leavePolicies']);
   List<Json> get fineSlabs => asJsonList(raw['fineSlabs']);
   Json get permissionPolicy => asJson(raw['permissionPolicy']);
@@ -661,6 +663,8 @@ Json newShiftTemplateDefaults(String templateId) => {
   'halfDayThresholdHours': 4.5,
   'weekOffDays': ['Sunday'],
   'status': 'Active',
+  'allowGeolocation': true,
+  'allowSelfie': false,
   'calculationMethod': 'Fixed',
   'missingPunchRule': 'Flag for Regularisation',
   'leavePolicies': [

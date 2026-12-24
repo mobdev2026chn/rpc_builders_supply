@@ -122,7 +122,13 @@ class _FakeAuth extends AuthController {
 
 /// GET /attendance and /attendance/me-context, for the punch card.
 class _PunchApi extends ApiClient {
+  _PunchApi({this.allowSelfie = false, this.allowGeolocation = true});
+
+  final bool allowSelfie;
+  final bool allowGeolocation;
   final gets = <String>[];
+  final posts = <(String, Object?)>[];
+  Json? todayRecord;
 
   @override
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
@@ -139,11 +145,37 @@ class _PunchApi extends ApiClient {
             'branch': 'Geniebox',
           },
           'branches': <Json>[],
-          'shift': {'allowSelfie': false, 'allowGeolocation': true},
+          'shift': {'allowSelfie': allowSelfie, 'allowGeolocation': allowGeolocation},
         },
       },
+      '/attendance' => {'success': true, 'data': [?todayRecord]},
       _ => {'success': true, 'data': <Json>[]},
     };
+  }
+
+  @override
+  Future<dynamic> post(String path, {Object? body, Map<String, dynamic>? query, Map<String, dynamic>? headers}) async {
+    posts.add((path, body));
+    final map = asJson(body);
+    final now = DateTime.now();
+    final today = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    if (path == '/attendance/punch-in') {
+      todayRecord = {
+        'employeeId': map['employeeId'],
+        'attendanceDate': today,
+        'checkInTime': map['checkInTime'] ?? '09:00',
+      };
+      return {'success': true, 'data': todayRecord};
+    }
+    if (path == '/attendance/punch-out') {
+      todayRecord = {
+        ...?todayRecord,
+        'checkOutTime': map['checkOutTime'] ?? '18:00',
+        'totalWorkingHours': 9,
+      };
+      return {'success': true, 'data': todayRecord};
+    }
+    return {'success': true, 'data': <String, dynamic>{}};
   }
 }
 
@@ -516,14 +548,14 @@ void main() {
   });
 
   group('punch card (the web AdminDashboard EmployeePunchCard)', () {
-    Future<_PunchApi> pumpStaff(WidgetTester tester, StaffRepository repo) async {
+    Future<_PunchApi> pumpStaff(WidgetTester tester, StaffRepository repo, {_PunchApi? customApi}) async {
       // A phone screen, so an overflow shows.
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.6;
       addTearDown(tester.view.reset);
       final auth = _FakeAuth();
       await auth.debugSignInForTest(_dispatchUser);
-      final api = _PunchApi();
+      final api = customApi ?? _PunchApi();
       await tester.pumpWidget(
         MultiProvider(
           providers: [
@@ -567,6 +599,43 @@ void main() {
       await pumpDashboard(tester);
       expect(find.text('Punch In'), findsNothing);
       expect(find.text('Start Break'), findsNothing);
+    });
+
+    testWidgets('Allow Geolocation and Allow Selfie off: Punch In and Punch Out need neither location nor selfie', (
+      tester,
+    ) async {
+      final api = await pumpStaff(
+        tester,
+        _FakeStaffRepository()..allowedModules = ['order-management'],
+        customApi: _PunchApi(allowSelfie: false, allowGeolocation: false),
+      );
+
+      await tester.tap(find.text('Punch In'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(api.posts.length, 1);
+      expect(api.posts[0].$1, '/attendance/punch-in');
+      final inBody = api.posts[0].$2 as Map;
+      expect(inBody['employeeId'], 'EMP-004');
+      expect(inBody.containsKey('latitude'), isFalse);
+      expect(inBody.containsKey('longitude'), isFalse);
+      expect(api.gets.where((p) => p.contains('/attendance/face')), isEmpty);
+      expect(find.text('Punch Out'), findsOneWidget);
+
+      await tester.tap(find.text('Punch Out'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(api.posts.length, 2);
+      expect(api.posts[1].$1, '/attendance/punch-out');
+      final outBody = api.posts[1].$2 as Map;
+      expect(outBody['employeeId'], 'EMP-004');
+      expect(outBody.containsKey('latitude'), isFalse);
+      expect(outBody.containsKey('longitude'), isFalse);
+      expect(api.gets.where((p) => p.contains('/attendance/face')), isEmpty);
+      expect(find.text('Punched Out'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

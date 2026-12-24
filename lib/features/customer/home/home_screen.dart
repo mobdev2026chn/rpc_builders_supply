@@ -62,14 +62,11 @@ class _HomeScreenState extends State<HomeScreen> {
               if (data.categories.isNotEmpty) SliverToBoxAdapter(child: _CategoryCards(categories: data.categories)),
               const SliverToBoxAdapter(child: _QuickLinks()),
               if (data.deals.isNotEmpty) SliverToBoxAdapter(child: _Deals(deals: data.deals)),
-              const SliverToBoxAdapter(child: _Stats()),
               const SliverToBoxAdapter(child: _BulkQuoteBanner()),
               const SliverToBoxAdapter(child: _CalculatorPromo()),
               SliverToBoxAdapter(child: _Dispatcher(categories: data.categories)),
               const SliverToBoxAdapter(child: _Community()),
               if (data.videos.isNotEmpty) SliverToBoxAdapter(child: _Videos(videos: data.videos)),
-              if (data.reviews.isNotEmpty) SliverToBoxAdapter(child: _Testimonials(reviews: data.reviews)),
-              const SliverToBoxAdapter(child: _Faq()),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           ],
@@ -440,13 +437,6 @@ class _HeroSlide extends StatelessWidget {
                     iconAlignment: IconAlignment.end,
                     label: Text(b.ctaLabel),
                   ),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70)),
-                    onPressed: () => openWebLink(context, '/become-vendor'),
-                    icon: const Icon(Icons.storefront_outlined, size: 14),
-                    label: const Text('Become a Vendor'),
-                  ),
                 ],
               ),
             ],
@@ -794,65 +784,6 @@ class _CountdownState extends State<_Countdown> {
       Text('Ends in $_left', style: AppFonts.mono(size: 11, color: WebColors.safety300));
 }
 
-class _Stats extends StatelessWidget {
-  const _Stats();
-
-  static const _items = [
-    (Icons.calendar_month_outlined, '2016', 'Founded', ['10+ years', 'of experience']),
-    (Icons.apartment_outlined, '2.5K+', 'Projects Delivered', ['Construction sites', 'served successfully']),
-    (Icons.thumb_up_alt_outlined, '98%', 'Client Satisfaction', ['Trusted by builders', 'across Tamil Nadu']),
-    (Icons.factory_outlined, '300+', 'MANUFACTURING PARTNERS', ['In funding secured', 'for our clients']),
-    (Icons.inventory_2_outlined, '500+', 'REGISTERED VENDORS', ['Manufacturers', 'suppliers onboard']),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 10,
-        children: [
-          for (final (icon, title, subtitle, lines) in _items)
-            Builder(
-              builder: (context) => SizedBox(
-                width: (MediaQuery.sizeOf(context).width - 34) / 2,
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: WebColors.border),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(icon, size: 16, color: WebColors.safety600),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(subtitle,
-                                style: AppFonts.body(size: 10.5, weight: FontWeight.w600, color: WebColors.textMuted)),
-                            Text(title,
-                                style: AppFonts.display(size: 20, weight: FontWeight.w700, color: WebColors.textPrimary)),
-                            for (final l in lines)
-                              Text(l, style: AppFonts.body(size: 11, color: WebColors.textSecondary)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 /// `ic` — "Planning A Big Project?" banner opening the bulk quotation form.
 class _BulkQuoteBanner extends StatelessWidget {
   const _BulkQuoteBanner();
@@ -900,21 +831,12 @@ class _BulkQuoteBanner extends StatelessWidget {
   }
 }
 
-/// `ac` — "Free Material Calculator" promo with its sample estimate card.
+/// `ac` — "Free Material Calculator" promo.
 class _CalculatorPromo extends StatelessWidget {
   const _CalculatorPromo();
 
   @override
   Widget build(BuildContext context) {
-    Widget mockStat(String label, String value) => Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: AppFonts.body(size: 10.5, color: WebColors.textMuted)),
-              Text(value, style: AppFonts.mono(size: 14, weight: FontWeight.w700, color: WebColors.textPrimary)),
-            ],
-          ),
-        );
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 16, 12, 0),
       padding: const EdgeInsets.all(18),
@@ -961,55 +883,6 @@ class _CalculatorPromo extends StatelessWidget {
             onPressed: () => openMaterialCalculator(context),
             icon: const Icon(Icons.calculate_outlined, size: 16),
             label: const Text('Open Material Calculator'),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: WebColors.bgMain,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: WebColors.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.calculate_outlined, size: 12, color: WebColors.textMuted),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text('Cement Bags',
-                          style: AppFonts.body(size: 12, weight: FontWeight.w700, color: WebColors.textPrimary)),
-                    ),
-                    Text('Live', style: AppFonts.body(size: 11, weight: FontWeight.w700, color: const Color(0xFF059669))),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(children: [mockStat('Slab Volume', '12.5 m³'), mockStat('Mix Ratio', '1 : 2 : 4')]),
-                const SizedBox(height: 10),
-                Text('Estimated Requirement', style: AppFonts.body(size: 10.5, color: WebColors.textMuted)),
-                Text.rich(
-                  TextSpan(children: [
-                    const TextSpan(text: '240 '),
-                    TextSpan(text: 'bags', style: AppFonts.body(size: 12, color: WebColors.textMuted)),
-                  ]),
-                  style: AppFonts.display(size: 24, weight: FontWeight.w700, color: WebColors.textPrimary),
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: const LinearProgressIndicator(
-                    value: 0.82,
-                    minHeight: 6,
-                    color: WebColors.safety500,
-                    backgroundColor: WebColors.border,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text('82% of stock reserved for same-week dispatch',
-                    style: AppFonts.body(size: 11, color: WebColors.textMuted)),
-              ],
-            ),
           ),
         ],
       ),
@@ -1223,285 +1096,6 @@ class _Videos extends StatelessWidget {
               },
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Testimonials extends StatelessWidget {
-  const _Testimonials({required this.reviews});
-  final List<HomeReview> reviews;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('TESTIMONIALS',
-                    style: AppFonts.body(
-                        size: 11, weight: FontWeight.w700, letterSpacing: 1.2, color: WebColors.safety600)),
-                Text.rich(
-                  TextSpan(children: [
-                    const TextSpan(text: 'Satisfied Customers Are '),
-                    TextSpan(text: 'Our Best Ads', style: TextStyle(color: WebColors.safety500)),
-                  ]),
-                  style: AppFonts.display(size: 21, weight: FontWeight.w700, color: WebColors.textPrimary),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 230,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              scrollDirection: Axis.horizontal,
-              itemCount: reviews.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 10),
-              itemBuilder: (context, i) {
-                final r = reviews[i];
-                return Container(
-                  width: 280,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: WebColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.format_quote_rounded, size: 20, color: WebColors.safety500),
-                      const SizedBox(height: 4),
-                      Expanded(
-                        child: Text('"${r.quote}"',
-                            overflow: TextOverflow.fade,
-                            style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.5)),
-                      ),
-                      const Divider(height: 16),
-                      Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 15,
-                            backgroundColor: WebColors.brand100,
-                            child: Text(r.name.isEmpty ? '' : r.name.substring(0, 1),
-                                style: AppFonts.body(size: 13, weight: FontWeight.w700, color: WebColors.brand700)),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(r.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppFonts.body(size: 12.5, weight: FontWeight.w700, color: WebColors.textPrimary)),
-                                Text(r.role,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppFonts.body(size: 11, color: WebColors.textMuted)),
-                              ],
-                            ),
-                          ),
-                          for (var s = 0; s < 5; s++)
-                            Icon(s < r.rating ? Icons.star_rounded : Icons.star_outline_rounded,
-                                size: 13, color: const Color(0xFFF59E0B)),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// `cc` — "Got A Question For RPC?": callback number form and the FAQ list.
-class _Faq extends StatefulWidget {
-  const _Faq();
-
-  @override
-  State<_Faq> createState() => _FaqState();
-}
-
-class _FaqState extends State<_Faq> {
-  final _mobile = TextEditingController();
-  bool _sending = false;
-  bool _sent = false;
-  int _open = 0;
-
-  static const _faqs = [
-    (Icons.home_outlined, 'What is RPC Builders Supply?',
-        "We're a bulk construction materials supplier based in Tamil Nadu, stocking cement, steel, aggregates, plumbing, electrical, and safety equipment for contractors and site teams."),
-    (Icons.local_shipping_outlined, 'How do I book a delivery?',
-        "Add materials to your quote from the Products page, then submit an RFQ with your delivery address. We'll confirm a dispatch window within a few hours."),
-    (Icons.inventory_2_outlined, 'What kind of materials do you stock?',
-        'Over 1,850 SKUs across cement & concrete, steel & rebar, bricks & blocks, aggregates, plumbing, electrical supplies, tools, and safety gear.'),
-    (Icons.handshake_outlined, 'Can I become a supplier vendor?',
-        'Yes — head to the Vendor Registration page and submit your company details. Our vendor relations team reviews applications within 2 business days.'),
-  ];
-
-  @override
-  void dispose() {
-    _mobile.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final p = _mobile.text;
-    if (p.length != 10) {
-      showSnack(context, 'Please enter a valid 10-digit mobile number');
-      return;
-    }
-    setState(() => _sending = true);
-    try {
-      await submitCallbackNumber(context.read<ApiClient>(), p);
-      if (!mounted) return;
-      _mobile.clear();
-      setState(() => _sent = true);
-      showSnack(context, 'Thank you! We will reach out to you shortly.');
-    } on ApiException catch (e) {
-      if (mounted) showSnack(context, e.message.isEmpty ? 'Could not submit your request. Please try again.' : e.message);
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 22, 12, 0),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: WebColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.help_outline_rounded, size: 14, color: WebColors.safety600),
-              const SizedBox(width: 4),
-              Text('FAQ', style: AppFonts.body(size: 11.5, weight: FontWeight.w700, color: WebColors.safety600)),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text('Got A Question For RPC?',
-              style: AppFonts.display(size: 22, weight: FontWeight.w700, color: WebColors.textPrimary)),
-          const SizedBox(height: 4),
-          Text('If there are questions you want to ask, we will answer all your questions.',
-              style: AppFonts.body(size: 13, color: WebColors.textSecondary)),
-          const SizedBox(height: 14),
-          if (_sent)
-            Row(
-              children: [
-                const Icon(Icons.check_circle_outline_rounded, size: 18, color: Color(0xFF059669)),
-                const SizedBox(width: 6),
-                Text("Thanks — we'll be in touch shortly.",
-                    style: AppFonts.body(size: 13, weight: FontWeight.w600, color: const Color(0xFF047857))),
-              ],
-            )
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _mobile,
-                    enabled: !_sending,
-                    keyboardType: TextInputType.number,
-                    maxLength: 10,
-                    onChanged: (v) {
-                      final digits = v.replaceAll(RegExp(r'\D'), '');
-                      if (digits != v) _mobile.value = TextEditingValue(text: digits);
-                    },
-                    decoration: InputDecoration(
-                      hintText: 'Enter your mobile number',
-                      counterText: '',
-                      isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: _sending ? null : _submit,
-                  child: Text(_sending ? 'Sending...' : 'Submit'),
-                ),
-              ],
-            ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 14,
-            runSpacing: 6,
-            children: [
-              for (final (icon, text) in const [
-                (Icons.shield_outlined, 'IS-certified stock'),
-                (Icons.groups_outlined, '310+ active accounts'),
-              ])
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 13, color: WebColors.textMuted),
-                    const SizedBox(width: 4),
-                    Text(text, style: AppFonts.body(size: 12, color: WebColors.textSecondary)),
-                  ],
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          for (var i = 0; i < _faqs.length; i++)
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: _open == i ? WebColors.brand50 : Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: _open == i ? WebColors.brand200 : WebColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => setState(() => _open = _open == i ? -1 : i),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          Icon(_faqs[i].$1, size: 16, color: _open == i ? WebColors.safety500 : WebColors.textMuted),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(_faqs[i].$2,
-                                style: AppFonts.body(size: 13, weight: FontWeight.w600, color: WebColors.textPrimary)),
-                          ),
-                          Icon(_open == i ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                              size: 18, color: WebColors.textMuted),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_open == i)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(38, 0, 12, 12),
-                      child: Text(_faqs[i].$3,
-                          style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.5)),
-                    ),
-                ],
-              ),
-            ),
         ],
       ),
     );

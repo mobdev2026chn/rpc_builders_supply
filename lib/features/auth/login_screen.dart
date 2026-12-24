@@ -10,7 +10,6 @@ import '../../data/models/app_user.dart';
 import '../../state/auth_controller.dart';
 import '../../state/theme_controller.dart';
 import '../../widgets/brand.dart';
-import '../../widgets/theme_reveal.dart';
 import 'server_settings_sheet.dart';
 
 /// Single sign-in for every account type, styled after the web admin login
@@ -214,7 +213,7 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header: brand, theme button and "Secure" pill, as on the web.
+            // Header: brand and "Secure" pill.
             Row(
               children: [
                 Expanded(
@@ -232,14 +231,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                _ThemeButton(colors: _c),
-                const SizedBox(width: 8),
                 _securePill(),
               ],
             ),
-            const SizedBox(height: 8),
-            _modeSwitch(),
-            const SizedBox(height: 14),
+            const SizedBox(height: 18),
             Text(
               'Welcome back',
               style: AppFonts.panel(
@@ -358,12 +353,15 @@ class _LoginScreenState extends State<LoginScreen> {
               loading: _submitting,
               onPressed: _submit,
             ),
+            const SizedBox(height: 4),
             if (_isCustomer) ...[
-              const SizedBox(height: 2),
               _linkRow('New customer?', 'Create an account', _createAccount),
-              const SizedBox(height: 4),
-            ] else
-              const SizedBox(height: 18),
+              _linkRow('Staff or partner?', 'RPC Login', () => _setMode(SessionType.staff)),
+              const SizedBox(height: 6),
+            ] else ...[
+              _linkRow('Customer account?', 'Customer Login', () => _setMode(SessionType.customer)),
+              const SizedBox(height: 10),
+            ],
             Center(
               child: _BlinkingVendorButton(
                 dark: _c.isDark,
@@ -373,86 +371,6 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
         ),
       ),
-    );
-  }
-
-  /// Two underlined tabs: "Customer" (default) and "RPC Login" for staff,
-  /// agents, vendors and admins. An orange bar slides under the choice.
-  Widget _modeSwitch() {
-    const orange = Color(0xFFEA580C);
-    final animate = !MediaQuery.disableAnimationsOf(context);
-    final duration = animate ? const Duration(milliseconds: 240) : Duration.zero;
-    final onText = _c.isDark ? const Color(0xFFFDBA74) : const Color(0xFFC2410C);
-    Widget tab(SessionType mode, IconData icon, String label) {
-      final on = _mode == mode;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: on,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: _submitting || on ? null : () => _setMode(mode),
-            child: SizedBox(
-              height: 40,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 17, color: on ? orange : _c.muted),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: AnimatedDefaultTextStyle(
-                      duration: duration,
-                      style: AppFonts.panel(
-                        size: 13.5,
-                        weight: on ? FontWeight.w800 : FontWeight.w600,
-                        color: on ? onText : _c.muted,
-                      ),
-                      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Stack(
-      children: [
-        // The baseline under both tabs.
-        Positioned(left: 0, right: 0, bottom: 0, child: Container(height: 1, color: _c.fieldBorder)),
-        // The orange bar under the chosen tab.
-        Positioned.fill(
-          child: AnimatedAlign(
-            duration: duration,
-            curve: Curves.easeOutCubic,
-            alignment: _isCustomer ? Alignment.bottomLeft : Alignment.bottomRight,
-            child: FractionallySizedBox(
-              widthFactor: 0.5,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Container(
-                  height: 3,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(99),
-                    gradient: const LinearGradient(colors: [Color(0xFFEA580C), Color(0xFFF97316)]),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 3),
-          child: Row(
-            children: [
-              tab(SessionType.customer, Icons.shopping_bag_outlined, 'Customer'),
-              tab(SessionType.staff, Icons.badge_outlined, 'RPC Login'),
-            ],
-          ),
-        ),
-      ],
     );
   }
 
@@ -818,54 +736,6 @@ class _ErrorAlert extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Moon / sun button from the web login's header: switches between the light
-/// and dark themes, the new one spreading out from the button.
-class _ThemeButton extends StatelessWidget {
-  const _ThemeButton({required this.colors});
-
-  final _LoginColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = colors.isDark;
-    return Tooltip(
-      message: dark ? 'Switch to light mode' : 'Switch to dark mode',
-      child: Material(
-        color: colors.toggleBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: colors.toggleBorder),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => ThemeReveal.change(context, () => context.read<ThemeController>().toggle()),
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            // Sun and moon spin into each other.
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 450),
-              transitionBuilder: (child, animation) => RotationTransition(
-                turns: Tween(
-                  begin: -0.5,
-                  end: 0.0,
-                ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutBack)),
-                child: ScaleTransition(scale: animation, child: child),
-              ),
-              child: Icon(
-                dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                key: ValueKey(dark),
-                size: 18,
-                color: colors.toggleIcon,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
