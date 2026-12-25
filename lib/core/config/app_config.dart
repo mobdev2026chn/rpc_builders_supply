@@ -21,13 +21,15 @@ class AppConfig {
 
   static const String productionApiBaseUrl = 'https://rpc.askeva.io/api';
   static const String devApiBaseUrl = 'https://rcpdev.askeva.io/api';
+  static const String localApiBaseUrl = 'http://localhost:5006/api';
 
   /// `dev` or `prod`, from `--dart-define=ENV=...`.
   static const String environment = String.fromEnvironment('ENV', defaultValue: 'dev');
 
+  // Temporary local override (revert to environment == 'dev' ? devApiBaseUrl : productionApiBaseUrl before release).
   static const String defaultApiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: environment == 'dev' ? devApiBaseUrl : productionApiBaseUrl,
+    defaultValue: localApiBaseUrl,
   );
 
   /// Short name of the server in use: Production, Dev, or its host.

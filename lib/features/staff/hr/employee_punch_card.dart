@@ -575,6 +575,10 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
   }) async {
     final rules = await _rules(repo);
     if (!mounted) return null;
+    final ctxBranch = _ctx['branch'];
+    final branches = _branches.isNotEmpty
+        ? _branches
+        : (ctxBranch is Map && ctxBranch.isNotEmpty ? [asJson(ctxBranch)] : const <Json>[]);
     return hrVerifyAttendance(
       locate: rules.allowGeolocation,
       checkGeofence: rules.allowGeolocation,
@@ -583,7 +587,7 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
         return (lat: pos.latitude, lng: pos.longitude);
       },
       addressOf: _reverseGeocode,
-      geofence: (lat, lng) => hrValidateBranchGeofence(employee: employee, branches: _branches, lat: lat, lng: lng),
+      geofence: (lat, lng) => hrValidateBranchGeofence(employee: employee, branches: branches, lat: lat, lng: lng),
       faceCheck: rules.allowSelfie ? (address) => _faceCheck(repo, faceAction, title, address) : null,
       onLocationError: (e) => _locationFail(e, title),
       onBlocked: _fail,

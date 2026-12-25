@@ -105,7 +105,7 @@ class FaceStillPhoto {
 Future<FaceStillPhoto> faceStillPhoto(String path) async {
   Uint8List working;
   try {
-    final small = await FlutterImageCompress.compressWithFile(path, minWidth: 720, minHeight: 720, quality: 80);
+    final small = await FlutterImageCompress.compressWithFile(path, minWidth: 720, minHeight: 720, quality: 92);
     working = small != null && small.isNotEmpty ? small : await File(path).readAsBytes();
   } catch (_) {
     try {
@@ -116,29 +116,32 @@ Future<FaceStillPhoto> faceStillPhoto(String path) async {
   }
   final asIs = await FaceDetection.detectFromBytes(working);
   StillFaceResult? chosen;
-  var inverted = false;
   if (asIs != null && asIs.faceCount > 0 && !asIs.upsideDown) {
     chosen = asIs;
   } else {
-    final flipped = await FaceDetection.detectFromBytes(await compute(faceFlip180, working));
-    inverted = true;
+    final flippedBytes = await compute(faceFlip180, working);
+    final flipped = await FaceDetection.detectFromBytes(flippedBytes);
     if (flipped != null && flipped.faceCount > 0 && !flipped.upsideDown) {
       chosen = flipped;
+      working = flippedBytes;
     } else if (asIs != null && asIs.faceCount > 0) {
       chosen = asIs;
+    } else if ((flipped?.faceCount ?? 0) > 0) {
+      chosen = flipped;
+      working = flippedBytes;
     } else {
-      chosen = (flipped?.faceCount ?? 0) > 0 ? flipped : asIs;
+      chosen = asIs;
     }
   }
   if (chosen == null) return FaceStillPhoto(jpeg: working);
   final issue = FaceScanRules.stillPhotoIssue(chosen.faceCount);
   if (issue != null) return FaceStillPhoto(issue: issue);
-  final processed = await compute(inverted ? faceRotate180AndCrop : faceCropOnly, working);
-  final sharpness = await compute(FaceSharpness.centerVariance, processed);
+  // Keep the full frame so backend anti-spoof (4.0x scale) retains background context.
+  final sharpness = await compute(FaceSharpness.centerVariance, working);
   if (sharpness != null && sharpness < FaceSharpness.minVariance) {
     return const FaceStillPhoto(issue: FaceSharpness.blurryMessage);
   }
-  return FaceStillPhoto(jpeg: processed);
+  return FaceStillPhoto(jpeg: working);
 }
 
 class FaceScanScreen extends StatefulWidget {

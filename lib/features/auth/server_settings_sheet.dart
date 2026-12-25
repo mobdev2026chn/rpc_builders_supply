@@ -52,11 +52,13 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
               style: AppFonts.panel(size: 13, color: const Color(0xFF64748B)),
             ),
             const SizedBox(height: 16),
-            // One tap for either hosted server; any other URL can be typed below.
+            // One tap for hosted or local server; any other URL can be typed below.
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
                 for (final (label, url) in const [
+                  ('Local (5006)', AppConfig.localApiBaseUrl),
                   ('Production', AppConfig.productionApiBaseUrl),
                   ('Dev', AppConfig.devApiBaseUrl),
                 ])
