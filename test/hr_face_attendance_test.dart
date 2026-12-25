@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -42,6 +43,19 @@ LivePrimaryFace _with({
   occluded: occluded,
   brightness: brightness,
 );
+
+class _StubApiClient extends ApiClient {
+  _StubApiClient(this.onPost);
+  final Future<dynamic> Function(String path, Object? body) onPost;
+
+  @override
+  Future<dynamic> post(
+    String path, {
+    Object? body,
+    Map<String, dynamic>? query,
+    Map<String, dynamic>? headers,
+  }) => onPost(path, body);
+}
 
 Uint8List _jpg(img.Image im) => Uint8List.fromList(img.encodeJpg(im, quality: 95));
 
@@ -175,7 +189,7 @@ void main() {
       bool face = true,
       Object? locationError,
       HrGeofence geo = inside,
-      String? facePass = 'pass-1',
+      HrFaceProof? faceProof = const HrFaceProof.facePass('pass-1'),
     }) async {
       final steps = <String>[];
       final fix = await hrVerifyAttendance(
@@ -197,7 +211,7 @@ void main() {
         faceCheck: face
             ? (address) async {
                 steps.add('face:$address');
-                return facePass;
+                return faceProof;
               }
             : null,
         onLocationError: (e) => steps.add('locationError'),
@@ -210,7 +224,15 @@ void main() {
     test('all on: location, geofence, face; the pass goes with the punch', () async {
       final (fix, steps) = await run();
       expect(steps, ['locate', 'address', 'shown:Salem, Tamil Nadu', 'geofence', 'face:Salem, Tamil Nadu']);
-      expect((fix!.lat, fix.lng, fix.address, fix.facePass), (11.66, 78.14, 'Salem, Tamil Nadu', 'pass-1'));
+      expect((fix!.lat, fix.lng, fix.address, fix.facePass, fix.selfieUrl), (
+        11.66,
+        78.14,
+        'Salem, Tamil Nadu',
+        'pass-1',
+        null,
+      ));
+      expect(fix.serverFacePass, isTrue);
+      expect(fix.hasSelfie, isTrue);
       expect(fix.geofence!.distanceMeters, 12);
     });
 
@@ -218,6 +240,8 @@ void main() {
       final (fix, steps) = await run(face: false);
       expect(steps, ['locate', 'address', 'shown:Salem, Tamil Nadu', 'geofence']);
       expect(fix!.facePass, isNull);
+      expect(fix.selfieUrl, isNull);
+      expect(fix.hasSelfie, isFalse);
     });
 
     test('Allow Geolocation off on a punch: located but not geofenced', () async {
@@ -231,6 +255,21 @@ void main() {
       final (fix, steps) = await run(locate: false, checkGeofence: false);
       expect(steps, ['face:']);
       expect((fix!.lat, fix.address, fix.facePass), (null, '', 'pass-1'));
+    });
+
+    test('upload fallback returns selfieUrl for punch-in/punch-out', () async {
+      final (fix, steps) = await run(
+        faceProof: const HrFaceProof.selfieUrl('https://cdn.example/hr/attendance-selfies/s1.jpg'),
+      );
+      expect(steps, ['locate', 'address', 'shown:Salem, Tamil Nadu', 'geofence', 'face:Salem, Tamil Nadu']);
+      expect(fix!.serverFacePass, isFalse);
+      expect(fix.hasSelfie, isTrue);
+      expect(fix.selfieUrl, 'https://cdn.example/hr/attendance-selfies/s1.jpg');
+    });
+
+    test('empty face proof stops attendance (never proceeds without required selfie)', () async {
+      final (fix, _) = await run(faceProof: const HrFaceProof.selfieUrl(''));
+      expect(fix, isNull);
     });
 
     test('no location: no geofence and no face check', () async {
@@ -247,7 +286,7 @@ void main() {
     });
 
     test('a cancelled or refused face check stops the punch quietly', () async {
-      final (fix, steps) = await run(facePass: null);
+      final (fix, steps) = await run(faceProof: null);
       expect(fix, isNull);
       expect(steps.last, startsWith('face:'));
       expect(steps.where((s) => s.startsWith('blocked')), isEmpty);
@@ -322,54 +361,168 @@ void main() {
     });
 
     group('which face check runs', () {
-      Future<(String?, List<String>)> run(Future<FaceStatus> Function() status, {bool scanned = true}) async {
+      Future<(HrFaceProof?, List<String>)> run(
+        Future<FaceStatus> Function() status, {
+        String? uploadedUrl = 'https://cdn.example/selfie.jpg',
+        bool withFallback = true,
+      }) async {
         final calls = <String>[];
-        final pass = await hrFaceCheck(
+        final proof = await hrFaceCheck(
           status: status,
           serverCheck: (s) async {
             calls.add('server');
-            return 'PASS';
+            return const HrFaceProof.facePass('PASS');
           },
-          phoneScan: () async {
-            calls.add('phone');
-            return scanned;
-          },
-          onError: (e) => calls.add('error'),
+          uploadFallback: withFallback
+              ? () async {
+                  calls.add('uploadFallback');
+                  return uploadedUrl;
+                }
+              : null,
+          onError: (e) => calls.add('error:${hrFaceApiError(e)}'),
         );
-        return (pass, calls);
+        return (proof, calls);
       }
 
       test('with the face API: the server match, and the pass goes with the punch', () async {
-        final (pass, calls) = await run(() async => FaceStatus(const {'enrolled': true}));
-        expect(pass, 'PASS');
+        final (proof, calls) = await run(() async => FaceStatus(const {'enrolled': true}));
+        expect(proof?.facePass, 'PASS');
+        expect(proof?.isValid, isTrue);
         expect(calls, ['server']);
         expect(const HrAttendanceFix(facePass: 'PASS').serverFacePass, isTrue);
       });
 
-      test('no face API on the server (404): the live scan still opens, then the plain API', () async {
-        final (pass, calls) = await run(() async => throw _routeMissing);
-        expect(pass, hrPhoneOnlyFaceCheck);
-        expect(calls, ['phone']);
-        expect(const HrAttendanceFix(facePass: hrPhoneOnlyFaceCheck).serverFacePass, isFalse);
-        expect(const HrAttendanceFix().serverFacePass, isFalse);
+      test('no face API on the server (404): captures + uploads selfie and returns selfieUrl', () async {
+        final (proof, calls) = await run(() async => throw _routeMissing);
+        expect(proof?.selfieUrl, 'https://cdn.example/selfie.jpg');
+        expect(proof?.facePass, isNull);
+        expect(proof?.isValid, isTrue);
+        expect(calls, ['uploadFallback']);
+        final fix = HrAttendanceFix(selfieUrl: proof?.selfieUrl);
+        expect(fix.serverFacePass, isFalse);
+        expect(fix.hasSelfie, isTrue);
       });
 
-      test('a cancelled phone-only scan stops the punch quietly', () async {
-        final (pass, calls) = await run(() async => throw _routeMissing, scanned: false);
-        expect(pass, isNull);
-        expect(calls, ['phone']);
+      test('cancelled or failed upload fallback stops the punch (never upload-less)', () async {
+        final (cancelled, calls1) = await run(() async => throw _routeMissing, uploadedUrl: null);
+        expect(cancelled, isNull);
+        expect(calls1, ['uploadFallback']);
+
+        final (empty, calls2) = await run(() async => throw _routeMissing, uploadedUrl: '');
+        expect(empty, isNull);
+        expect(calls2, ['uploadFallback']);
+      });
+
+      test('no face API on the server without uploadFallback reports HR message with no camera', () async {
+        final (proof, calls) = await run(() async => throw _routeMissing, withFallback: false);
+        expect(proof, isNull);
+        expect(calls, ['error:Face attendance is not set up on the server yet. Please contact HR.']);
       });
 
       test('any other failure is shown, with no camera', () async {
-        final (pass, calls) = await run(() async => throw ApiException('Face service is down', statusCode: 503));
-        expect(pass, isNull);
-        expect(calls, ['error']);
+        final (proof, calls) = await run(() async => throw ApiException('Face service is down', statusCode: 503));
+        expect(proof, isNull);
+        expect(calls, ['error:Face service is down']);
       });
 
       test('no employee record is not a missing face API: shown, with no camera', () async {
-        final (pass, calls) = await run(() async => throw _noEmployee);
-        expect(pass, isNull);
-        expect(calls, ['error']);
+        final (proof, calls) = await run(() async => throw _noEmployee);
+        expect(proof, isNull);
+        expect(calls, ['error:Employee record not found.']);
+      });
+
+      test('hrRequiresSelfieError detects backend selfie-required 400 errors', () {
+        expect(
+          hrRequiresSelfieError(ApiException('Camera selfie photo is required to Punch Out.', statusCode: 400)),
+          isTrue,
+        );
+        expect(
+          hrRequiresSelfieError(ApiException('Camera selfie photo is required to Punch In.', statusCode: 400)),
+          isTrue,
+        );
+        expect(hrRequiresSelfieError(ApiException('Outside branch geofence', statusCode: 400)), isFalse);
+        expect(hrRequiresSelfieError(Exception('Camera selfie photo is required')), isFalse);
+      });
+
+      test('hrSubmitWithSelfieRecovery uploads verifiedJpeg when backend faceAction omits skipSelfieCheck', () async {
+        final attempts = <String>[];
+        final jpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xD9]);
+        final res = await hrSubmitWithSelfieRecovery(
+          fix: HrAttendanceFix(facePass: 'pass-1', verifiedJpeg: jpeg),
+          submit: (current) async {
+            attempts.add('${current.facePass}|${current.selfieUrl}');
+            if (current.selfieUrl == null) {
+              throw ApiException('Camera selfie photo is required to Punch Out.', statusCode: 400);
+            }
+            return {'data': {'ok': true}};
+          },
+          uploadSelfie: (bytes) async {
+            expect(bytes, equals(jpeg));
+            return 'https://s3.example/hr/attendance-selfies/recovered.jpg';
+          },
+          captureFace: () async {
+            fail('should not re-open camera when verifiedJpeg is already captured');
+          },
+        );
+        expect(attempts, ['pass-1|null', 'pass-1|https://s3.example/hr/attendance-selfies/recovered.jpg']);
+        expect(res?['data'], {'ok': true});
+      });
+
+      test('hrSubmitWithSelfieRecovery captures face when me-context had allowSelfie false', () async {
+        final attempts = <String>[];
+        final jpeg = Uint8List.fromList([1, 2, 3, 4]);
+        final res = await hrSubmitWithSelfieRecovery(
+          fix: const HrAttendanceFix(address: 'Madurai'),
+          submit: (current) async {
+            attempts.add('${current.facePass}|${current.selfieUrl}');
+            if (current.selfieUrl == null) {
+              throw ApiException('Camera selfie photo is required to Punch Out.', statusCode: 400);
+            }
+            return {'data': {'ok': true}};
+          },
+          uploadSelfie: (_) async => 'https://s3.example/s2.jpg',
+          captureFace: () async => HrFaceProof.facePass('pass-2', verifiedJpeg: jpeg),
+        );
+        expect(attempts, ['null|null', 'pass-2|https://s3.example/s2.jpg']);
+        expect(res?['data'], {'ok': true});
+      });
+
+      test('hrSubmitWithSelfieRecovery returns null when user cancels recovery camera', () async {
+        final res = await hrSubmitWithSelfieRecovery(
+          fix: const HrAttendanceFix(),
+          submit: (_) async => throw ApiException('Camera selfie photo is required to Punch Out.', statusCode: 400),
+          uploadSelfie: (_) async => fail('must not upload'),
+          captureFace: () async => null,
+        );
+        expect(res, isNull);
+      });
+
+      test('uploadAttendanceSelfie posts multipart file and extracts file.url', () async {
+        String? postedPath;
+        FormData? postedForm;
+        final repo = HrRepository(
+          _StubApiClient((path, body) async {
+            postedPath = path;
+            postedForm = body as FormData;
+            return {
+              'success': true,
+              'file': {'url': 'https://s3.example/hr/attendance-selfies/s1.jpg'},
+            };
+          }),
+        );
+        final url = await repo.uploadAttendanceSelfie(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xD9]));
+        expect(postedPath, '/attendance/selfie-upload');
+        expect(postedForm?.files.single.key, 'file');
+        expect(postedForm?.files.single.value.contentType?.mimeType, 'image/jpeg');
+        expect(url, 'https://s3.example/hr/attendance-selfies/s1.jpg');
+      });
+
+      test('uploadAttendanceSelfie throws when server omits file.url', () async {
+        final repo = HrRepository(_StubApiClient((path, body) async => {'success': true, 'file': {}}));
+        expect(
+          () => repo.uploadAttendanceSelfie(Uint8List.fromList([1, 2, 3])),
+          throwsA(isA<ApiException>()),
+        );
       });
     });
 

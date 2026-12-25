@@ -240,6 +240,122 @@ class HrHoliday {
   }
 }
 
+/// `DEFAULT_PAYSLIP_TEMPLATE` of PayslipTemplatePreview.jsx.
+class PayslipTemplateConfig {
+  const PayslipTemplateConfig({
+    this.payslipTitle = 'SALARY PAYSLIP',
+    this.companyName = 'RPC BUILDERS SUPPLY',
+    this.tagline = 'Premium Quality  |  Accurate Quantity  |  Trusted Supply',
+    this.logoUrl = '',
+    this.authorizedSignatureUrl = '',
+    this.signatoryTitle = 'Authorized Signatory',
+    this.departmentEmail = 'HR & Payroll Department  |  info@rpcbuildersupply.in',
+    this.primaryColor = '#0b3b60',
+    this.accentColor = '#084c8d',
+    this.showAttendanceSummary = true,
+    this.showAmountInWords = true,
+    this.showBankDetails = true,
+    this.notes = defaultNotes,
+  });
+
+  static const defaultNotes =
+      '1. This is a computer-generated salary payslip and does not require a physical signature.\n'
+      '2. Please report any discrepancy in earnings or deductions to HR within 7 working days.';
+
+  static const defaults = PayslipTemplateConfig();
+
+  final String payslipTitle;
+  final String companyName;
+  final String tagline;
+  final String logoUrl;
+  final String authorizedSignatureUrl;
+  final String signatoryTitle;
+  final String departmentEmail;
+  final String primaryColor;
+  final String accentColor;
+  final bool showAttendanceSummary;
+  final bool showAmountInWords;
+  final bool showBankDetails;
+  final String notes;
+
+  factory PayslipTemplateConfig.from(Object? value, [PayslipTemplateConfig? fallback]) {
+    final base = fallback ?? defaults;
+    if (value is! Map) return base;
+    final m = asJson(value);
+    String pickStr(String key, String prev) {
+      if (!m.containsKey(key) || m[key] == null) return prev;
+      return '${m[key]}';
+    }
+
+    bool pickBool(String key, bool prev) {
+      if (!m.containsKey(key) || m[key] == null) return prev;
+      return m[key] == true;
+    }
+
+    return PayslipTemplateConfig(
+      payslipTitle: pickStr('payslipTitle', base.payslipTitle),
+      companyName: pickStr('companyName', base.companyName),
+      tagline: pickStr('tagline', base.tagline),
+      logoUrl: pickStr('logoUrl', base.logoUrl),
+      authorizedSignatureUrl: pickStr('authorizedSignatureUrl', base.authorizedSignatureUrl),
+      signatoryTitle: pickStr('signatoryTitle', base.signatoryTitle),
+      departmentEmail: pickStr('departmentEmail', base.departmentEmail),
+      primaryColor: pickStr('primaryColor', base.primaryColor),
+      accentColor: pickStr('accentColor', base.accentColor),
+      showAttendanceSummary: pickBool('showAttendanceSummary', base.showAttendanceSummary),
+      showAmountInWords: pickBool('showAmountInWords', base.showAmountInWords),
+      showBankDetails: pickBool('showBankDetails', base.showBankDetails),
+      notes: pickStr('notes', base.notes),
+    );
+  }
+
+  Json toJson() => {
+    'payslipTitle': payslipTitle,
+    'companyName': companyName,
+    'tagline': tagline,
+    'logoUrl': logoUrl,
+    'authorizedSignatureUrl': authorizedSignatureUrl,
+    'signatoryTitle': signatoryTitle,
+    'departmentEmail': departmentEmail,
+    'primaryColor': primaryColor,
+    'accentColor': accentColor,
+    'showAttendanceSummary': showAttendanceSummary,
+    'showAmountInWords': showAmountInWords,
+    'showBankDetails': showBankDetails,
+    'notes': notes,
+  };
+
+  PayslipTemplateConfig copyWith({
+    String? payslipTitle,
+    String? companyName,
+    String? tagline,
+    String? logoUrl,
+    String? authorizedSignatureUrl,
+    String? signatoryTitle,
+    String? departmentEmail,
+    String? primaryColor,
+    String? accentColor,
+    bool? showAttendanceSummary,
+    bool? showAmountInWords,
+    bool? showBankDetails,
+    String? notes,
+  }) => PayslipTemplateConfig(
+    payslipTitle: payslipTitle ?? this.payslipTitle,
+    companyName: companyName ?? this.companyName,
+    tagline: tagline ?? this.tagline,
+    logoUrl: logoUrl ?? this.logoUrl,
+    authorizedSignatureUrl: authorizedSignatureUrl ?? this.authorizedSignatureUrl,
+    signatoryTitle: signatoryTitle ?? this.signatoryTitle,
+    departmentEmail: departmentEmail ?? this.departmentEmail,
+    primaryColor: primaryColor ?? this.primaryColor,
+    accentColor: accentColor ?? this.accentColor,
+    showAttendanceSummary: showAttendanceSummary ?? this.showAttendanceSummary,
+    showAmountInWords: showAmountInWords ?? this.showAmountInWords,
+    showBankDetails: showBankDetails ?? this.showBankDetails,
+    notes: notes ?? this.notes,
+  );
+}
+
 /// GET /hr/settings `data`, as `hydrateHrSettingsFromApi` keeps it.
 class HrSettingsData {
   HrSettingsData({
@@ -250,6 +366,7 @@ class HrSettingsData {
     required this.holidayTypes,
     required this.calculationMethods,
     required this.missingPunchRules,
+    this.payslipTemplate = PayslipTemplateConfig.defaults,
   });
 
   final List<ShiftTemplate> templates;
@@ -259,6 +376,7 @@ class HrSettingsData {
   final List<String> holidayTypes;
   final List<String> calculationMethods;
   final List<String> missingPunchRules;
+  final PayslipTemplateConfig payslipTemplate;
 
   static final empty = HrSettingsData(
     templates: const [],
@@ -268,6 +386,7 @@ class HrSettingsData {
     holidayTypes: defaultHolidayTypes,
     calculationMethods: defaultCalculationMethods,
     missingPunchRules: defaultMissingPunchRules,
+    payslipTemplate: PayslipTemplateConfig.defaults,
   );
 
   /// Hydrates [data] over [previous]: arrays replace, an empty
@@ -291,6 +410,9 @@ class HrSettingsData {
       holidayTypes: options(data['holidayTypes'], prev.holidayTypes),
       calculationMethods: options(data['calculationMethods'], prev.calculationMethods),
       missingPunchRules: options(data['missingPunchRules'], prev.missingPunchRules),
+      payslipTemplate: data['payslipTemplate'] is Map
+          ? PayslipTemplateConfig.from(data['payslipTemplate'], PayslipTemplateConfig.defaults)
+          : prev.payslipTemplate,
     );
   }
 
@@ -355,7 +477,8 @@ bool matchesSettingsConditions(Json row, List<SettingsCondition> conditions) {
     if (c.field == 'templateName') {
       final hay =
           '${jsText(row['templateName'])} ${jsText(row['branchName'])} '
-                  '${jsText(row['shiftName'])} ${jsText(row['holidayName'])}'
+                  '${jsText(row['shiftName'])} ${jsText(row['holidayName'])} '
+                  '${jsText(row['title'])} ${jsText(row['employeeName'])}'
               .toLowerCase();
       if (!hay.contains(c.value.toLowerCase())) return false;
     } else {
@@ -789,4 +912,421 @@ num clampInput(num v, {num? min, num? max}) {
   if (min != null && out < min) out = min;
   if (max != null && out > max) out = max;
   return out;
+}
+
+// ─── Event Templates (hrCalendarApi / HrSettings.jsx) ────────────────────────
+
+const hrEventTypes = ['Company Event', 'Meeting', 'Training', 'Celebration', 'Other'];
+
+class HrEvent {
+  const HrEvent(this.raw);
+  final Json raw;
+
+  String get key => jsText(jsOr(raw['_id'], raw['eventId']));
+  String get eventId => jsText(raw['eventId']);
+  String get title => jsText(raw['title']);
+  String get eventType => jsTruthy(raw['eventType']) ? '${raw['eventType']}' : 'Company Event';
+  String get eventDate => jsText(raw['eventDate']);
+  String get eventEndDate => jsText(raw['eventEndDate']);
+  String get branchId => jsText(raw['branchId']);
+  String get branchName => jsTruthy(raw['branchName']) ? '${raw['branchName']}' : 'All Branches';
+  String get status => jsTruthy(raw['status']) ? '${raw['status']}' : 'Active';
+  String get description => jsText(raw['description']);
+
+  String get dateRangeText {
+    if (eventDate.isEmpty) return '—';
+    if (eventEndDate.isNotEmpty && eventEndDate != eventDate) {
+      return '$eventDate → $eventEndDate';
+    }
+    return eventDate;
+  }
+
+  DateTime? get startDay => parseDay(raw['eventDate']);
+  DateTime? get endDay => parseDay(raw['eventEndDate']) ?? startDay;
+}
+
+List<HrEvent> filterEvents(
+  List<HrEvent> rows, {
+  String search = '',
+  DateTimeRange? range,
+  List<SettingsCondition> conditions = const [],
+}) {
+  final q = search.trim().toLowerCase();
+  return rows.where((ev) {
+    if (range != null) {
+      final d = ev.startDay ?? parseDay(ev.raw['createdAt']);
+      if (d != null && !inDateRange(d, range)) return false;
+    }
+    if (!matchesSettingsConditions(ev.raw, conditions)) return false;
+    if (q.isEmpty) return true;
+    return ev.eventId.toLowerCase().contains(q) ||
+        ev.title.toLowerCase().contains(q) ||
+        ev.eventType.toLowerCase().contains(q) ||
+        ev.branchName.toLowerCase().contains(q);
+  }).toList();
+}
+
+Json eventPayload({
+  required String title,
+  required String eventType,
+  required DateTime? start,
+  required DateTime? end,
+  String branchId = '',
+  HrBranch? branch,
+  required String status,
+  String description = '',
+}) {
+  final s = start ?? DateTime.now();
+  final e = end ?? s;
+  return {
+    'title': title.trim(),
+    'eventType': eventType.isEmpty ? 'Company Event' : eventType,
+    'eventDate': ymd(s),
+    'eventEndDate': ymd(e),
+    'branchId': branchId,
+    'branchName': branch != null && branch.branchName.isNotEmpty ? branch.branchName : 'All Branches',
+    'status': status.isEmpty ? 'Active' : status,
+    'description': description.trim(),
+  };
+}
+
+// ─── Incentive Templates & Settings (salaryApi / hrConstants.js) ──────────────
+
+class IncentiveSettingItem {
+  const IncentiveSettingItem({
+    required this.key,
+    required this.type,
+    required this.percentage,
+    required this.enabled,
+  });
+
+  final String key;
+  final String type;
+  final num percentage;
+  final bool enabled;
+
+  factory IncentiveSettingItem.from(Json raw) => IncentiveSettingItem(
+    key: jsText(raw['key']),
+    type: jsText(raw['type']),
+    percentage: jsOr(raw['percentage'], 0) is num ? jsOr(raw['percentage'], 0) as num : jsNum(raw['percentage']),
+    enabled: raw['enabled'] != false,
+  );
+
+  IncentiveSettingItem copyWith({num? percentage, bool? enabled}) => IncentiveSettingItem(
+    key: key,
+    type: type,
+    percentage: percentage ?? this.percentage,
+    enabled: enabled ?? this.enabled,
+  );
+
+  Json toJson() => {
+    'key': key,
+    'type': type,
+    'percentage': percentage % 1 == 0 ? percentage.toInt() : percentage,
+    'enabled': enabled,
+  };
+}
+
+const defaultIncentiveSettings = <IncentiveSettingItem>[
+  IncentiveSettingItem(key: 'converted', type: 'Converted', percentage: 5, enabled: true),
+  IncentiveSettingItem(key: 'followupdone', type: 'Followup Done', percentage: 3, enabled: true),
+  IncentiveSettingItem(key: 'dispatched', type: 'Dispatched', percentage: 4, enabled: true),
+  IncentiveSettingItem(key: 'payment_received', type: 'Payment Received', percentage: 5, enabled: true),
+];
+
+List<IncentiveSettingItem> normalizeIncentiveSettings(Object? apiResponse) {
+  List<dynamic>? rawList;
+  if (apiResponse is Map) {
+    final data = apiResponse['data'];
+    if (data is Map && data['settings'] is List) {
+      rawList = data['settings'] as List;
+    } else if (apiResponse['settings'] is List) {
+      rawList = apiResponse['settings'] as List;
+    }
+  } else if (apiResponse is List) {
+    rawList = apiResponse;
+  }
+  if (rawList == null || rawList.isEmpty) return defaultIncentiveSettings;
+  final out = <IncentiveSettingItem>[];
+  for (final item in rawList) {
+    if (item is Map) out.add(IncentiveSettingItem.from(asJson(item)));
+  }
+  return out.isEmpty ? defaultIncentiveSettings : out;
+}
+
+class IncentiveTypeFieldSchema {
+  const IncentiveTypeFieldSchema({
+    required this.key,
+    required this.type,
+    required this.categoryLabel,
+    required this.targetLabel,
+    required this.achievedLabel,
+    required this.rateLabel,
+    required this.profitLabel,
+    required this.defaultUnit,
+  });
+
+  final String key;
+  final String type;
+  final String categoryLabel;
+  final String targetLabel;
+  final String achievedLabel;
+  final String rateLabel;
+  final String profitLabel;
+  final String defaultUnit;
+}
+
+IncentiveTypeFieldSchema incentiveTypeFieldSchema(String incentiveType) {
+  final n = incentiveType.trim().toLowerCase();
+  if (n == 'converted') {
+    return const IncentiveTypeFieldSchema(
+      key: 'converted',
+      type: 'Converted',
+      categoryLabel: 'Lead / Metric',
+      targetLabel: 'Target Convert Lead',
+      achievedLabel: 'Achieved Convert Lead',
+      rateLabel: 'Rate / Lead (₹)',
+      profitLabel: 'Profit / Lead',
+      defaultUnit: 'Leads',
+    );
+  }
+  if (n == 'followup done' || n == 'followupdone') {
+    return const IncentiveTypeFieldSchema(
+      key: 'followupdone',
+      type: 'Followup Done',
+      categoryLabel: 'Followup / Metric',
+      targetLabel: 'Target Followup',
+      achievedLabel: 'Achieved Followup',
+      rateLabel: 'Rate / Followup (₹)',
+      profitLabel: 'Profit / Followup',
+      defaultUnit: 'Followups',
+    );
+  }
+  if (n == 'dispatched') {
+    return const IncentiveTypeFieldSchema(
+      key: 'dispatched',
+      type: 'Dispatched',
+      categoryLabel: 'Metric',
+      targetLabel: 'Target Dispatched',
+      achievedLabel: 'Achieved Dispatched',
+      rateLabel: 'Unit Rate (₹)',
+      profitLabel: 'Profit / Unit',
+      defaultUnit: 'Units',
+    );
+  }
+  return const IncentiveTypeFieldSchema(
+    key: 'payment_received',
+    type: 'Payment Received',
+    categoryLabel: 'Metric',
+    targetLabel: 'Target Units',
+    achievedLabel: 'Achieved Units',
+    rateLabel: 'Unit Rate (₹)',
+    profitLabel: 'Profit / Unit',
+    defaultUnit: 'Units',
+  );
+}
+
+const defaultIncentiveCategories = <Json>[
+  {'key': 'blue_metal', 'category': 'Blue Metal', 'unit': 'Units', 'unitRate': 4000, 'profitPerUnit': 300, 'incentivePercent': 5},
+  {'key': 'cement', 'category': 'Cement', 'unit': 'Bags', 'unitRate': 300, 'profitPerUnit': 5, 'incentivePercent': 5},
+  {'key': 'bricks_blocks', 'category': 'Bricks & Blocks', 'unit': "No's", 'unitRate': 8, 'profitPerUnit': 0.3, 'incentivePercent': 5},
+  {'key': 'steel', 'category': 'Steel', 'unit': 'Tonne', 'unitRate': 70000, 'profitPerUnit': 500, 'incentivePercent': 5},
+  {'key': 'rmc', 'category': 'RMC', 'unit': 'm3', 'unitRate': 5000, 'profitPerUnit': 100, 'incentivePercent': 5},
+];
+
+double _finite(Object? v) {
+  if (v == null || '$v'.trim().isEmpty) return 0;
+  final n = num.tryParse('$v'.trim());
+  return n == null || !n.isFinite ? 0 : n.toDouble();
+}
+
+/// `calculateCategoryRow` of salaryCalculations.js.
+Json calculateCategoryRow(Json row) {
+  num? parseOpt(Object? v) {
+    if (v == null || '$v'.trim().isEmpty) return null;
+    final n = _finite(v);
+    final c = n < 0 ? 0.0 : n;
+    return c % 1 == 0 ? c.toInt() : c;
+  }
+
+  final rawTarget = parseOpt(row['targetUnits']);
+  final rawAchievedSource = row.containsKey('achievedUnits') ? row['achievedUnits'] : row['units'];
+  final rawAchieved = parseOpt(rawAchievedSource);
+  final rawSettled = parseOpt(row['settledUnits']) ?? rawAchieved;
+  final rawUnitRate = parseOpt(row['unitRate']);
+  final rawProfitPerUnit = parseOpt(row['profitPerUnit']);
+  final rawPct = parseOpt(row['incentivePercent']);
+
+  final targetUnits = (rawTarget ?? 0).toDouble();
+  final achievedUnits = (rawAchieved ?? 0).toDouble();
+  final settledUnits = (rawSettled ?? 0).toDouble();
+  final unitRate = (rawUnitRate ?? 0).toDouble();
+  final profitPerUnit = (rawProfitPerUnit ?? 0).toDouble();
+  final incentivePercent = (rawPct ?? 0).toDouble();
+
+  final targetApproxValue = roundTo(targetUnits * unitRate, 2);
+  final approxValue = roundTo(achievedUnits * unitRate, 2);
+  final targetProfit = roundTo(targetUnits * profitPerUnit, 2);
+  final targetBase = profitPerUnit > 0 ? targetProfit : targetApproxValue;
+  final targetIncentive = roundTo((targetBase * incentivePercent) / 100, 2);
+  final totalProfit = roundTo(achievedUnits * profitPerUnit, 2);
+  final achievedBase = profitPerUnit > 0 ? totalProfit : approxValue;
+  final isQualified = targetUnits > 0 && achievedUnits >= targetUnits && settledUnits >= targetUnits;
+  final inValue = isQualified ? roundTo((achievedBase * incentivePercent) / 100, 2) : 0.0;
+
+  return {
+    ...row,
+    'targetUnits': rawTarget,
+    'achievedUnits': rawAchieved,
+    'settledUnits': rawSettled,
+    'isQualified': isQualified,
+    'unitRate': rawUnitRate,
+    'profitPerUnit': rawProfitPerUnit,
+    'incentivePercent': rawPct,
+    'targetApproxValue': targetApproxValue,
+    'approxValue': approxValue,
+    'targetProfit': targetProfit,
+    'targetIncentive': targetIncentive,
+    'totalProfit': totalProfit,
+    'inValue': inValue,
+  };
+}
+
+/// `calculateIncentiveTotals` of salaryCalculations.js.
+Json calculateIncentiveTotals(List<Json> categoryItems, {bool attendanceBonusEligible = false, num attendanceBonusAmount = 0, bool involvementAwardEligible = false}) {
+  final rows = categoryItems.map(calculateCategoryRow).toList();
+  double sumOf(String key) => rows.fold<double>(0, (s, r) => s + _finite(r[key]));
+
+  final totalTargetQuantity = sumOf('targetUnits');
+  final totalAchievedQuantity = sumOf('achievedUnits');
+  final totalTargetValue = roundTo(sumOf('targetApproxValue'), 2);
+  final totalAchievedValue = roundTo(sumOf('approxValue'), 2);
+  final totalTargetProfit = roundTo(sumOf('targetProfit'), 2);
+  final targetIncentiveAmount = roundTo(sumOf('targetIncentive'), 2);
+  final totalProfit = roundTo(sumOf('totalProfit'), 2);
+  final productIncentiveAmount = roundTo(sumOf('inValue'), 2);
+
+  final attBonus = attendanceBonusEligible ? (attendanceBonusAmount < 0 ? 0.0 : attendanceBonusAmount.toDouble()) : 0.0;
+  final invBonus = involvementAwardEligible ? 1000.0 : 0.0;
+  final bonusAmount = roundTo(attBonus + invBonus, 2);
+  final incentiveAmount = roundTo(productIncentiveAmount + bonusAmount, 2);
+
+  return {
+    'categoryItems': rows,
+    'totalTargetQuantity': totalTargetQuantity % 1 == 0 ? totalTargetQuantity.toInt() : totalTargetQuantity,
+    'totalAchievedQuantity': totalAchievedQuantity % 1 == 0 ? totalAchievedQuantity.toInt() : totalAchievedQuantity,
+    'totalTargetValue': totalTargetValue,
+    'totalAchievedValue': totalAchievedValue,
+    'totalTargetProfit': totalTargetProfit,
+    'targetIncentiveAmount': targetIncentiveAmount,
+    'totalProfit': totalProfit,
+    'productIncentiveAmount': productIncentiveAmount,
+    'attendanceBonusAmount': attBonus,
+    'involvementAwardAmount': invBonus,
+    'bonusAmount': bonusAmount,
+    'incentiveAmount': incentiveAmount,
+  };
+}
+
+class HrIncentive {
+  const HrIncentive(this.raw);
+  final Json raw;
+
+  String get key => jsText(jsOr(raw['_id'], jsOr(raw['id'], raw['incentiveId'])));
+  String get routeKey => jsText(jsOr(raw['id'], jsOr(raw['_id'], raw['incentiveId'])));
+  String get incentiveId => jsText(raw['incentiveId']);
+  String get templateName => jsText(raw['templateName']);
+  String get employeeName => jsText(raw['employeeName']);
+  String get employeeId => jsText(raw['employeeId']);
+
+  String get displayTitle {
+    if (templateName.isNotEmpty) return templateName;
+    if (employeeName.isNotEmpty) return employeeName;
+    return 'Common Template';
+  }
+
+  List<String> get assignedEmployees => [
+    for (final e in (raw['assignedEmployees'] is List ? raw['assignedEmployees'] as List : const [])) '$e',
+  ];
+
+  String get subtitle {
+    if (assignedEmployees.isNotEmpty) {
+      return 'Applied to ${assignedEmployees.length} employee(s)';
+    }
+    if (employeeId.isNotEmpty) {
+      final extra = jsTruthy(raw['designation']) ? '${raw['designation']}' : jsText(raw['role']);
+      return extra.isNotEmpty ? '$employeeId · $extra' : employeeId;
+    }
+    return 'Common Incentive Template';
+  }
+
+  String get incentiveMonth => jsTruthy(raw['incentiveMonth']) ? '${raw['incentiveMonth']}' : '—';
+
+  List<String> get incentiveTypes {
+    if (raw['incentiveTypes'] is List && (raw['incentiveTypes'] as List).isNotEmpty) {
+      return [for (final t in raw['incentiveTypes'] as List) '$t'.trim()].where((e) => e.isNotEmpty).toList();
+    }
+    return jsText(raw['incentiveType']).split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  }
+
+  List<Json> get _allBreakdownRows {
+    final out = <Json>[];
+    final byType = raw['rowsByType'];
+    if (byType is Map) {
+      for (final v in byType.values) {
+        if (v is List) out.addAll(asJsonList(v));
+      }
+    }
+    if (raw['categoryItems'] is List) out.addAll(asJsonList(raw['categoryItems']));
+    if (raw['productBreakdown'] is List) out.addAll(asJsonList(raw['productBreakdown']));
+    return out;
+  }
+
+  num get targetQty {
+    if (raw['totalTargetQuantity'] != null) {
+      final v = _finite(raw['totalTargetQuantity']);
+      return v % 1 == 0 ? v.toInt() : v;
+    }
+    final v = _allBreakdownRows.fold<double>(
+      0,
+      (s, r) => s + _finite(jsOr(r['targetUnits'], jsOr(r['targetCount'], r['target']))),
+    );
+    return v % 1 == 0 ? v.toInt() : v;
+  }
+
+  double get targetValue {
+    final stored = _finite(raw['totalTargetValue']);
+    if (stored > 0) return stored;
+    return _allBreakdownRows.fold<double>(0, (s, r) {
+      final q = _finite(jsOr(r['targetUnits'], jsOr(r['targetCount'], r['target'])));
+      final rate = _finite(jsOr(r['unitRate'], jsOr(r['ratePerLead'], r['rate'])));
+      return s + q * rate;
+    });
+  }
+
+  double get incentiveAmount => _finite(raw['incentiveAmount']);
+  String get verificationStatus => jsTruthy(raw['verificationStatus']) ? '${raw['verificationStatus']}' : 'Pending';
+}
+
+List<HrIncentive> filterIncentives(
+  List<HrIncentive> rows, {
+  String search = '',
+  DateTimeRange? range,
+  List<SettingsCondition> conditions = const [],
+}) {
+  final q = search.trim().toLowerCase();
+  return rows.where((item) {
+    if (range != null) {
+      final d = parseDay(jsOr(item.raw['createdAt'], item.raw['updatedAt']));
+      if (d != null && !inDateRange(d, range)) return false;
+    }
+    if (!matchesSettingsConditions(item.raw, conditions)) return false;
+    if (q.isEmpty) return true;
+    return item.incentiveId.toLowerCase().contains(q) ||
+        item.templateName.toLowerCase().contains(q) ||
+        item.employeeName.toLowerCase().contains(q) ||
+        item.employeeId.toLowerCase().contains(q) ||
+        jsText(item.raw['incentiveType']).toLowerCase().contains(q) ||
+        item.incentiveTypes.any((t) => t.toLowerCase().contains(q));
+  }).toList();
 }

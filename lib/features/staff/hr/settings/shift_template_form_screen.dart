@@ -22,8 +22,6 @@ import 'hr_settings_widgets.dart';
 // Slabs. POST /hr/settings/templates or PUT /hr/settings/templates/:id.
 // ═══════════════════════════════════════════════════════════════════════════
 
-const _subtitle = 'Configure Shift, Attendance, Leave, Permission, Deductions & Holidays in one unified template.';
-
 /// One "Leave Configuration" row; [raw] keeps the stored keys the form does
 /// not show (Form.List returns the whole object).
 class _LeaveRow {
@@ -408,8 +406,6 @@ class _ShiftTemplateFormScreenState extends State<ShiftTemplateFormScreen> {
             heading,
             style: AppFonts.panel(size: 18, weight: FontWeight.w700, color: c.textPrimary),
           ),
-          const SizedBox(height: 4),
-          Text(_subtitle, style: AppFonts.panel(size: 13, height: 1.4, color: c.textMuted)),
           const SizedBox(height: 16),
           _shiftSection(),
           _leaveSection(),

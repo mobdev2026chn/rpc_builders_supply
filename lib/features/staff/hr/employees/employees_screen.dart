@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 
+import '../../../../data/models/app_user.dart';
+import '../../../../state/auth_controller.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/rpc_icons.dart';
+import '../../../../core/utils/json.dart';
 import '../../../../widgets/common.dart';
 import '../../../../widgets/motion.dart';
 import '../../crm/crm_records_widgets.dart' show callNumber;
@@ -15,6 +19,7 @@ import '../hr_models.dart';
 import '../hr_repository.dart';
 import '../hr_widgets.dart';
 import 'employee_delete.dart';
+import 'employee_extras_sheets.dart';
 import 'employee_filter_sheet.dart';
 import 'employee_import_sheet.dart';
 import 'employee_models.dart';
@@ -38,6 +43,8 @@ class EmployeesScreen extends StatefulWidget {
 class _EmployeesScreenState extends State<EmployeesScreen> {
   final _search = TextEditingController();
   List<Employee>? _rows;
+  List<Json> _salaryStructures = const [];
+  List<Json> _incentives = const [];
   Object? _error;
   bool _loading = false;
   DateTimeRange? _range;
@@ -57,11 +64,18 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
+    final repo = HrRepository.of(context);
     try {
-      final rows = await HrRepository.of(context).employees();
+      final rows = await repo.employees();
+      final aux = await Future.wait([
+        repo.salaryStructures().catchError((_) => _salaryStructures),
+        repo.incentives().catchError((_) => _incentives),
+      ]);
       if (!mounted) return;
       setState(() {
         _rows = rows;
+        _salaryStructures = aux[0];
+        _incentives = aux[1];
         _error = null;
       });
     } catch (e) {
@@ -133,10 +147,22 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     if (deleted && mounted) _load();
   }
 
+  Future<void> _openPeriodTarget(Employee e) async {
+    final struct = resolveEmployeeSalaryStructure(e, _salaryStructures);
+    final tpl = resolveEmployeeIncentiveTemplate(e, salaryStructure: struct, incentives: _incentives);
+    await showPeriodTargetSheet(context, e, template: tpl);
+  }
+
+  Future<void> _openSalaryBankReminder() async {
+    await showSalaryBankReminderSheet(context, _rows ?? const []);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.panel;
     final p = staffPermissions(context);
+    final user = context.watch<AuthController>().user ?? AppUser.signedOut(SessionType.staff);
+    final canReminder = canManageSalaryBankReminder(user);
     final canCreate = p.canCreate(ModuleKeys.hr, HrKeys.staff);
     final canUpdate = p.canUpdate(ModuleKeys.hr, HrKeys.staff);
     final canDelete = p.canDelete(ModuleKeys.hr, HrKeys.staff);
@@ -149,6 +175,12 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           title: const LiveTitle(Text('Employees')),
           flexibleSpace: const AppBarSkyline(),
           actions: [
+            if (canReminder && rows != null)
+              IconButton(
+                tooltip: 'Salary Bank Details Reminder',
+                icon: const Icon(Icons.notifications_none_rounded),
+                onPressed: _openSalaryBankReminder,
+              ),
             if (canCreate) IconButton(tooltip: 'Import', icon: const Icon(Icons.upload_rounded), onPressed: _import),
             ExportMenuButton(onExport: _export, enabled: rows != null),
           ],
@@ -173,10 +205,6 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                     loading: _loading,
                     onRefresh: _load,
                     header: [
-                      Text(
-                        'Employee master directory — personal, employment, experience, education, bank & KYC documents.',
-                        style: AppFonts.panel(size: 12.5, height: 1.4, color: c.textMuted),
-                      ),
                       _filterBar(context),
                       StatGrid(
                         items: [
@@ -193,6 +221,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                       onTap: () => _view(e),
                       actions: [
                         SheetAction(Icons.visibility_outlined, 'View Details', () => _view(e)),
+                        SheetAction(Icons.emoji_events_outlined, 'Period Target', () => _openPeriodTarget(e)),
                         if (canUpdate) SheetAction(Icons.edit_outlined, 'Edit Employee', () => _edit(e)),
                         if (canDelete)
                           SheetAction(

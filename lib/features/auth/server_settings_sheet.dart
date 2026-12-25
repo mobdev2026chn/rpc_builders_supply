@@ -93,7 +93,12 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
                   child: OutlinedButton(
                     onPressed: () async {
                       await AppConfig.reset();
-                      if (context.mounted) Navigator.pop(context);
+                      if (context.mounted) {
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text('Server reset to ${AppConfig.apiBaseUrl}')));
+                      }
                     },
                     child: const Text('Reset'),
                   ),

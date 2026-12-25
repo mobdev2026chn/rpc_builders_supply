@@ -24,7 +24,6 @@ import 'package:rpc_builders_supply/features/staff/crm/leads_history_screens.dar
 import 'package:rpc_builders_supply/features/staff/crm/leads_import_screen.dart';
 import 'package:rpc_builders_supply/features/staff/crm/leads_screens.dart';
 import 'package:rpc_builders_supply/features/staff/crm/leads_views.dart';
-import 'package:rpc_builders_supply/features/staff/widgets/staff_widgets.dart';
 import 'package:rpc_builders_supply/state/auth_controller.dart';
 import 'package:rpc_builders_supply/state/notification_center.dart';
 import 'package:rpc_builders_supply/state/theme_controller.dart';
@@ -1615,8 +1614,10 @@ void main() {
   testWidgets('Lead table row menu shows the web convert labels', (tester) async {
     await _pump(tester, const LeadsListScreen(initialQuery: {'view': 'table'}));
 
-    final tile = find.ancestor(of: find.text('Unassigned Enquiry'), matching: find.byType(PanelCard)).first;
-    await tester.tap(find.descendant(of: tile, matching: find.byType(PopupMenuButton<String>)));
+    final row = find.ancestor(of: find.text('Unassigned Enquiry'), matching: find.byType(Row)).first;
+    final menuBtn = find.descendant(of: row, matching: find.byType(PopupMenuButton<String>));
+    await tester.ensureVisible(menuBtn);
+    await tester.tap(menuBtn);
     await _settle(tester);
     expect(find.text('Convert to Customer (Assign Staff First)'), findsOneWidget);
     expect(find.text('Delete Lead'), findsOneWidget);

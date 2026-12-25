@@ -405,12 +405,17 @@ void main() {
     expect(find.text('🔄 Repeated (3)'), findsOneWidget);
     expect(find.text('Address to be collected'), findsOneWidget);
     expect(find.text('3 leads'), findsOneWidget);
+    // Web main tabs: Leads, Sales Ranking, Lead History.
+    expect(find.text('Leads'), findsWidgets);
+    expect(find.text('Sales Ranking'), findsOneWidget);
+    expect(find.text('Lead History'), findsOneWidget);
     // ViewSwitcher views and header actions of Leads.jsx (super admin).
-    for (final label in ['Table', 'Card', 'Kanban']) {
+    for (final label in ['Table', 'Card', 'Kanban', 'Calendar']) {
       expect(find.text(label), findsWidgets, reason: label);
     }
     for (final label in [
       'Deleted History',
+      'Conversion Setup',
       'Inactivity: 30d',
       'Import',
       'Export',
@@ -445,8 +450,12 @@ void main() {
     tester,
   ) async {
     await _pump(tester, const LeadsListScreen(initialQuery: {'view': 'table'}));
-    // Each row is a tile with only the web columns; the Lead ID sorter sits on top.
     expect(find.text('Lead ID'), findsOneWidget);
+    expect(find.text('CUSTOMER'), findsOneWidget);
+    expect(find.text('LOCATION / ADDRESS'), findsOneWidget);
+    expect(find.text('SOURCE'), findsOneWidget);
+    expect(find.text('STAGE'), findsOneWidget);
+    expect(find.text('STATUS'), findsOneWidget);
     expect(find.text('LD-0001'), findsOneWidget);
     expect(find.text('Address to be collected'), findsOneWidget);
     expect(find.text('Delivery District / Address'), findsNothing);

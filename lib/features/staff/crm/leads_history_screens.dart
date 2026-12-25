@@ -253,10 +253,11 @@ Future<bool> _saveCsv(String fileBase, List<String> headers, List<List<Object?>>
 // ─── Leads History ───────────────────────────────────────────────────────────
 
 class LeadsHistoryScreen extends StatefulWidget {
-  const LeadsHistoryScreen({super.key, this.initialTab});
+  const LeadsHistoryScreen({super.key, this.initialTab, this.embedded = false});
 
   /// `converted` (default), `inactive`, `activities` or `deleted`.
   final String? initialTab;
+  final bool embedded;
 
   @override
   State<LeadsHistoryScreen> createState() => _LeadsHistoryScreenState();
@@ -307,13 +308,87 @@ class _LeadsHistoryScreenState extends State<LeadsHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.panel;
     final perms = LeadPerms.of(context);
     // Deleted Leads History is the web's "Deleted History" button (canDelete).
-    final tabs = ['converted', 'inactive', 'activities', if (perms.canDelete) 'deleted'];
+    final tabs = [
+      'converted',
+      'inactive',
+      'activities',
+      if (!widget.embedded && perms.canDelete) 'deleted',
+    ];
     final initial = tabs.indexOf(widget.initialTab ?? 'converted').clamp(0, tabs.length - 1);
     final leads = _leads == null ? null : leadHistoryLeads(_leads!, _customers, perms.scope);
     final converted = LeadHistoryRow.converted(_customers);
     final inactive = leads == null ? <LeadHistoryRow>[] : LeadHistoryRow.inactive(leads);
+
+    final tabBar = TabBar(
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+      tabs: [
+        for (final t in tabs)
+          Tab(
+            text: switch (t) {
+              'converted' => 'Converted to Customer (${converted.length})',
+              'inactive' => 'Inactive Leads (${inactive.length})',
+              'activities' => 'Lead Activities',
+              _ => 'Deleted History',
+            },
+          ),
+      ],
+    );
+
+    final tabBody = leads == null
+        ? (_loading ? const LoadingView() : MessageView.error(_error ?? 'Error', onRetry: _load))
+        : TabBarView(
+            children: [
+              for (final t in tabs)
+                switch (t) {
+                  'converted' => _HistoryTab(
+                    key: const PageStorageKey('converted'),
+                    rows: converted,
+                    converted: true,
+                    onRefresh: _load,
+                    canExport: perms.canExport,
+                  ),
+                  'inactive' => _HistoryTab(
+                    key: const PageStorageKey('inactive'),
+                    rows: inactive,
+                    converted: false,
+                    onRefresh: _load,
+                    canExport: perms.canExport,
+                    onMarkActive: perms.canUpdate
+                        ? (lead) async {
+                            if (await markLeadActive(context, lead)) _markChanged();
+                          }
+                        : null,
+                  ),
+                  'activities' => const ActivitiesScreen(scope: 'lead', embedded: true),
+                  _ => _DeletedTab(onRestored: _markChanged),
+                },
+            ],
+          );
+
+    if (widget.embedded) {
+      return DefaultTabController(
+        length: tabs.length,
+        initialIndex: initial,
+        child: Column(
+          children: [
+            Material(
+              color: c.bgCard,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [tabBar, Divider(height: 1, color: c.borderSubtle)],
+              ),
+            ),
+            Expanded(child: tabBody),
+          ],
+        ),
+      );
+    }
+
     return RequireAccess(
       module: ModuleKeys.crm,
       submodule: 'leads',
@@ -329,56 +404,13 @@ class _LeadsHistoryScreenState extends State<LeadsHistoryScreen> {
           child: Scaffold(
             appBar: AppBar(
               title: const LiveTitle(Text('Lead History')),
-flexibleSpace: const AppBarSkyline(),
+              flexibleSpace: const AppBarSkyline(),
               actions: [
                 IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _load),
               ],
-              bottom: TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                tabs: [
-                  for (final t in tabs)
-                    Tab(
-                      text: switch (t) {
-                        'converted' => 'Converted to Customer (${converted.length})',
-                        'inactive' => 'Inactive Leads (${inactive.length})',
-                        'activities' => 'Lead Activities',
-                        _ => 'Deleted History',
-                      },
-                    ),
-                ],
-              ),
+              bottom: tabBar,
             ),
-            body: leads == null
-                ? (_loading ? const LoadingView() : MessageView.error(_error ?? 'Error', onRetry: _load))
-                : TabBarView(
-                    children: [
-                      for (final t in tabs)
-                        switch (t) {
-                          'converted' => _HistoryTab(
-                            key: const PageStorageKey('converted'),
-                            rows: converted,
-                            converted: true,
-                            onRefresh: _load,
-                            canExport: perms.canExport,
-                          ),
-                          'inactive' => _HistoryTab(
-                            key: const PageStorageKey('inactive'),
-                            rows: inactive,
-                            converted: false,
-                            onRefresh: _load,
-                            canExport: perms.canExport,
-                            onMarkActive: perms.canUpdate
-                                ? (lead) async {
-                                    if (await markLeadActive(context, lead)) _markChanged();
-                                  }
-                                : null,
-                          ),
-                          'activities' => const ActivitiesScreen(scope: 'lead', embedded: true),
-                          _ => _DeletedTab(onRestored: _markChanged),
-                        },
-                    ],
-                  ),
+            body: tabBody,
           ),
         ),
       ),
@@ -1533,7 +1565,10 @@ List<List<Object?>> salesRankingExportRows(List<Json> rows) => [
 ];
 
 class SalesPerformanceScreen extends StatefulWidget {
-  const SalesPerformanceScreen({super.key});
+  const SalesPerformanceScreen({super.key, this.embedded = false, this.onViewLeads});
+
+  final bool embedded;
+  final ValueChanged<String>? onViewLeads;
 
   @override
   State<SalesPerformanceScreen> createState() => _SalesPerformanceScreenState();
@@ -1605,11 +1640,127 @@ class _SalesPerformanceScreenState extends State<SalesPerformanceScreen> {
     final perms = LeadPerms.of(context);
     // Agent logins have no Sales Ranking tab; the web falls back to the leads list.
     if (!perms.canSeePerformance) {
+      if (widget.embedded) return const SizedBox.shrink();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) GoRouter.maybeOf(context)?.go('/staff/leads');
       });
       return const Scaffold(body: LoadingView());
     }
+
+    final content = FutureBuilder<SalesPerformance>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) return const LoadingView();
+        if (snap.hasError) return MessageView.error(snap.error!, onRetry: _reload);
+        final data = snap.data!;
+        final s = data.summary;
+        final rows = data.rows;
+        return RefreshIndicator(
+          onRefresh: _reload,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 32),
+            children: [
+              KpiGrid(
+                tiles: [
+                  CrmKpiCard(
+                    title: 'Eligible Sales Users',
+                    value: _jsNum(_truthy(s['totalSalesUsers']) ? s['totalSalesUsers'] : 0),
+                    subtext: 'Active sales reps',
+                    icon: Icons.groups_outlined,
+                    color: c.primary,
+                  ),
+                  CrmKpiCard(
+                    title: 'Total Converted Leads',
+                    value: _jsNum(_truthy(s['totalConverted']) ? s['totalConverted'] : 0),
+                    subtext: 'Won customers',
+                    icon: Icons.verified_outlined,
+                    color: c.success,
+                  ),
+                  CrmKpiCard(
+                    title: 'Avg Conversion Rate',
+                    value: '${_jsNum(_truthy(s['averageConversionRate']) ? s['averageConversionRate'] : 0)}%',
+                    subtext: 'Team conversion avg',
+                    icon: Icons.trending_up_rounded,
+                    color: c.action,
+                  ),
+                  CrmKpiCard(
+                    title: 'Total Leads Assigned',
+                    value: _jsNum(_truthy(s['totalAssigned']) ? s['totalAssigned'] : 0),
+                    subtext: 'Assigned pipeline',
+                    icon: Icons.assignment_ind_outlined,
+                    color: c.info,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              PanelCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.emoji_events_outlined, size: 18, color: c.action),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Sales User Conversion Performance, Ratings & Leaderboard',
+                                  style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              if (perms.canExport)
+                                CrmHeaderButton(
+                                  label: 'Export',
+                                  icon: Icons.download_outlined,
+                                  loading: _exporting,
+                                  onPressed: _export,
+                                ),
+                              CrmHeaderButton(
+                                label: 'Refresh',
+                                icon: Icons.refresh_rounded,
+                                onPressed: _reload,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (rows.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: CrmEmptyCard(
+                          'No sales performance data available yet',
+                          icon: Icons.emoji_events_outlined,
+                        ),
+                      )
+                    else
+                      _PerformanceLeaderboardTable(rows: rows, onViewLeads: widget.onViewLeads),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (widget.embedded) return content;
+
     return RequireAccess(
       module: ModuleKeys.crm,
       submodule: 'leads',
@@ -1617,215 +1768,233 @@ class _SalesPerformanceScreenState extends State<SalesPerformanceScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const LiveTitle(Text('Sales Ranking')),
-flexibleSpace: const AppBarSkyline(),
+          flexibleSpace: const AppBarSkyline(),
           actions: [
             IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _reload),
           ],
         ),
-        body: FutureBuilder<SalesPerformance>(
-          future: _future,
-          builder: (context, snap) {
-            if (snap.connectionState != ConnectionState.done) return const LoadingView();
-            if (snap.hasError) return MessageView.error(snap.error!, onRetry: _reload);
-            final data = snap.data!;
-            final s = data.summary;
-            final rows = data.rows;
-            return RefreshIndicator(
-              onRefresh: _reload,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
-                children: [
-                  KpiGrid(
-                    tiles: [
-                      CrmKpiCard(
-                        title: 'Eligible Sales Users',
-                        value: _jsNum(_truthy(s['totalSalesUsers']) ? s['totalSalesUsers'] : 0),
-                        subtext: 'Active sales reps',
-                        icon: Icons.groups_outlined,
-                        color: c.primary,
-                      ),
-                      CrmKpiCard(
-                        title: 'Total Converted Leads',
-                        value: _jsNum(_truthy(s['totalConverted']) ? s['totalConverted'] : 0),
-                        subtext: 'Won customers',
-                        icon: Icons.verified_outlined,
-                        color: c.success,
-                      ),
-                      CrmKpiCard(
-                        title: 'Avg Conversion Rate',
-                        value: '${_jsNum(_truthy(s['averageConversionRate']) ? s['averageConversionRate'] : 0)}%',
-                        subtext: 'Team conversion avg',
-                        icon: Icons.trending_up_rounded,
-                        color: c.action,
-                      ),
-                      CrmKpiCard(
-                        title: 'Total Leads Assigned',
-                        value: _jsNum(_truthy(s['totalAssigned']) ? s['totalAssigned'] : 0),
-                        subtext: 'Assigned pipeline',
-                        icon: Icons.assignment_ind_outlined,
-                        color: c.info,
-                      ),
-                    ],
-                  ),
-                  PanelSectionTitle(
-                    'Sales User Conversion Performance, Ratings & Leaderboard',
-                    trailing: perms.canExport
-                        ? CrmHeaderButton(
-                            label: 'Export',
-                            icon: Icons.download_outlined,
-                            loading: _exporting,
-                            onPressed: _export,
-                          )
-                        : Icon(Icons.emoji_events_outlined, color: c.action),
-                  ),
-                  if (rows.isEmpty)
-                    const CrmEmptyCard('No sales performance data available yet', icon: Icons.emoji_events_outlined)
-                  else
-                    for (final r in rows)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: _PerformanceCard(row: r),
-                      ),
-                ],
-              ),
-            );
-          },
-        ),
+        body: content,
       ),
     );
   }
 }
 
-class _PerformanceCard extends StatelessWidget {
-  const _PerformanceCard({required this.row});
-  final Json row;
+class _PerformanceLeaderboardTable extends StatelessWidget {
+  const _PerformanceLeaderboardTable({required this.rows, this.onViewLeads});
+  final List<Json> rows;
+  final ValueChanged<String>? onViewLeads;
 
   @override
   Widget build(BuildContext context) {
     final c = context.panel;
-    final rank = row['rank'];
-    final team = numOr(row, const ['teamSize']).toInt();
-    final rate = numOr(row, const ['conversionRate']).toDouble();
-    final rating = numOr(row, const ['rating']).toDouble();
-    final name = _truthy(row['name']) ? '${row['name']}' : 'Unnamed User';
-    final email = _firstOf(row, const ['email']);
-    final (badge, badgeColor) = switch (rank) {
-      1 => ('🏆 #1', const Color(0xFFF59E0B)),
-      2 => ('🥈 #2', const Color(0xFF94A3B8)),
-      3 => ('🥉 #3', const Color(0xFFD97706)),
-      _ => ('#${rank ?? ''}', c.textMuted),
-    };
-    final top = rank == 1 || rank == 2 || rank == 3;
-    final rateColor = rate >= 50 ? const Color(0xFF16A34A) : (rate >= 25 ? const Color(0xFFEA580C) : c.textMuted);
-    return PanelCard(
+    final headStyle = AppFonts.panel(size: 11, weight: FontWeight.w700, color: c.textSecondary, letterSpacing: 0.3);
+
+    Widget hCell(String label, double width, {Alignment align = Alignment.centerLeft}) => SizedBox(
+      width: width,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        child: Align(
+          alignment: align,
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: headStyle),
+        ),
+      ),
+    );
+
+    Widget dCell(double width, Widget child) => SizedBox(
+      width: width,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10), child: child),
+    );
+
+    const wRank = 76.0;
+    const wUser = 175.0;
+    const wAssigned = 108.0;
+    const wProgress = 105.0;
+    const wConverted = 122.0;
+    const wRate = 148.0;
+    const wPoints = 108.0;
+    const wRating = 138.0;
+    const wAction = 102.0;
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: top ? badgeColor : badgeColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      badge,
-                      style: AppFonts.panel(size: 12, weight: FontWeight.w700, color: top ? Colors.white : badgeColor),
-                    ),
-                  ),
-                  if (team > 0)
-                    Text('of ${_jsNum(row['teamSize'])}', style: AppFonts.panel(size: 10.5, color: c.textMuted)),
-                ],
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          Container(
+            color: c.bgMuted,
+            child: Row(
+              children: [
+                hCell('RANK', wRank, align: Alignment.center),
+                hCell('SALES USER', wUser),
+                hCell('TOTAL ASSIGNED', wAssigned, align: Alignment.center),
+                hCell('IN PROGRESS', wProgress, align: Alignment.center),
+                hCell('CONVERTED LEADS', wConverted, align: Alignment.center),
+                hCell('CONVERSION RATE', wRate),
+                hCell('RANKING POINTS', wPoints, align: Alignment.center),
+                hCell('RATING', wRating),
+                hCell('ACTION', wAction, align: Alignment.center),
+              ],
+            ),
+          ),
+          for (final row in rows)
+            () {
+              final rank = row['rank'];
+              final team = numOr(row, const ['teamSize']).toInt();
+              final rate = numOr(row, const ['conversionRate']).toDouble();
+              final rating = numOr(row, const ['rating']).toDouble();
+              final name = _truthy(row['name']) ? '${row['name']}' : 'Unnamed User';
+              final email = _firstOf(row, const ['email']);
+              final (badge, badgeColor) = switch (rank) {
+                1 => ('🏆 #1', const Color(0xFFF59E0B)),
+                2 => ('🥈 #2', const Color(0xFF94A3B8)),
+                3 => ('🥉 #3', const Color(0xFFD97706)),
+                _ => ('#${rank ?? ''}', c.textMuted),
+              };
+              final top = rank == 1 || rank == 2 || rank == 3;
+              final rateColor =
+                  rate >= 50 ? const Color(0xFF16A34A) : (rate >= 25 ? const Color(0xFFEA580C) : c.textMuted);
+
+              return Container(
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.borderSubtle))),
+                child: Row(
                   children: [
-                    Text(
-                      name,
-                      style: AppFonts.panel(size: 14.5, weight: FontWeight.w700, color: c.textPrimary),
-                    ),
-                    if (email.isNotEmpty)
-                      Text(
-                        email,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppFonts.panel(size: 11.5, color: c.textMuted),
+                    dCell(
+                      wRank,
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: top ? badgeColor.withValues(alpha: 0.16) : c.bgMuted,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              badge,
+                              style: AppFonts.panel(
+                                size: 11.5,
+                                weight: FontWeight.w700,
+                                color: top ? badgeColor : c.textSecondary,
+                              ),
+                            ),
+                          ),
+                          if (team > 0)
+                            Text('of ${_jsNum(row['teamSize'])}', style: AppFonts.panel(size: 10, color: c.textMuted)),
+                        ],
                       ),
+                    ),
+                    dCell(
+                      wUser,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppFonts.panel(size: 13, weight: FontWeight.w700, color: c.textPrimary),
+                          ),
+                          if (email.isNotEmpty)
+                            Text(
+                              email,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppFonts.panel(size: 11, color: c.textMuted),
+                            ),
+                        ],
+                      ),
+                    ),
+                    dCell(
+                      wAssigned,
+                      Center(child: MiniTag('${_jsNum(row['totalAssigned'])} leads', color: const Color(0xFF2563EB))),
+                    ),
+                    dCell(
+                      wProgress,
+                      Center(
+                        child: MiniTag('${_jsNum(row['inProgressCount'])} active', color: const Color(0xFFEA580C)),
+                      ),
+                    ),
+                    dCell(
+                      wConverted,
+                      Center(
+                        child: MiniTag('${_jsNum(row['convertedCount'])} converted', color: const Color(0xFF16A34A)),
+                      ),
+                    ),
+                    dCell(
+                      wRate,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: (rate / 100).clamp(0, 1),
+                                minHeight: 6,
+                                color: rateColor,
+                                backgroundColor: c.bgMuted,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${_jsNum(row['conversionRate'])}%',
+                            style: AppFonts.panel(size: 11.5, weight: FontWeight.w700, color: c.textPrimary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    dCell(
+                      wPoints,
+                      Center(child: MiniTag('${_jsNum(row['rankingPoints'])} pts', color: const Color(0xFFD4380D))),
+                    ),
+                    dCell(
+                      wRating,
+                      Row(
+                        children: [
+                          for (var i = 1; i <= 5; i++)
+                            Icon(
+                              rating >= i
+                                  ? Icons.star_rounded
+                                  : (rating >= i - 0.5 ? Icons.star_half_rounded : Icons.star_outline_rounded),
+                              size: 14,
+                              color: rating > 0 ? const Color(0xFFF59E0B) : c.border,
+                            ),
+                          const SizedBox(width: 4),
+                          Text(
+                            rating > 0 ? rating.toStringAsFixed(1) : 'Unrated',
+                            style: AppFonts.panel(
+                              size: 11.5,
+                              weight: FontWeight.w600,
+                              color: rating > 0 ? const Color(0xFFEA580C) : c.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    dCell(
+                      wAction,
+                      Center(
+                        child: TextButton(
+                          onPressed: () {
+                            final q = _firstOf(row, const ['name']);
+                            if (onViewLeads != null) {
+                              onViewLeads!(q);
+                            } else {
+                              context.push('/staff/leads?view=table&search=${Uri.encodeQueryComponent(q)}');
+                            }
+                          },
+                          child: Text(
+                            'View Leads',
+                            style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.action),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              MiniTag('Total Assigned: ${_jsNum(row['totalAssigned'])} leads', color: const Color(0xFF2563EB)),
-              MiniTag('In Progress: ${_jsNum(row['inProgressCount'])} active', color: const Color(0xFFEA580C)),
-              MiniTag('Converted Leads: ${_jsNum(row['convertedCount'])} converted', color: const Color(0xFF16A34A)),
-              MiniTag('Ranking Points: ${_jsNum(row['rankingPoints'])} pts', color: const Color(0xFFD4380D)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Text('Conversion Rate', style: AppFonts.panel(size: 12, color: c.textMuted)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: (rate / 100).clamp(0, 1),
-                    minHeight: 7,
-                    color: rateColor,
-                    backgroundColor: c.bgMuted,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '${_jsNum(row['conversionRate'])}%',
-                style: AppFonts.panel(size: 12, weight: FontWeight.w700, color: rateColor),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (var i = 1; i <= 5; i++)
-                Icon(
-                  rating >= i
-                      ? Icons.star_rounded
-                      : (rating >= i - 0.5 ? Icons.star_half_rounded : Icons.star_outline_rounded),
-                  size: 16,
-                  color: const Color(0xFFF59E0B),
-                ),
-              const SizedBox(width: 6),
-              Text(
-                rating > 0 ? rating.toStringAsFixed(1) : 'Unrated',
-                style: AppFonts.panel(
-                  size: 12,
-                  weight: FontWeight.w600,
-                  color: rating > 0 ? const Color(0xFFEA580C) : const Color(0xFF94A3B8),
-                ),
-              ),
-              const Spacer(),
-              TextButton(
-                // The web fills the list search with the name and switches to the table.
-                onPressed: () => context.push(
-                  '/staff/leads?view=table&search=${Uri.encodeQueryComponent(_firstOf(row, const ['name']))}',
-                ),
-                child: const Text('View Leads'),
-              ),
-            ],
-          ),
+              );
+            }(),
         ],
       ),
     );

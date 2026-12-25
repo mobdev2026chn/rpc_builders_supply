@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -232,30 +233,77 @@ String hrLocationError(Object error, String action) {
 // ─── Face attendance ─────────────────────────────────────────────────────────
 
 /// What a punch or break went ahead with: the location fix (none when not
-/// taken), the geofence result (none when not checked) and the face pass (when
-/// the live face check ran; empty when only the phone checked the face).
+/// taken), the geofence result (none when not checked) and either the one-time
+/// [facePass] from `/attendance/face/verify` or an uploaded [selfieUrl] from
+/// `/attendance/selfie-upload`.
 class HrAttendanceFix {
-  const HrAttendanceFix({this.lat, this.lng, this.address = '', this.geofence, this.facePass});
+  const HrAttendanceFix({
+    this.lat,
+    this.lng,
+    this.address = '',
+    this.geofence,
+    this.facePass,
+    this.selfieUrl,
+    this.verifiedJpeg,
+  });
   final double? lat;
   final double? lng;
   final String address;
   final HrGeofence? geofence;
   final String? facePass;
+  final String? selfieUrl;
+  final Uint8List? verifiedJpeg;
 
   /// The server matched the face: the punch goes through /attendance/face/*.
   bool get serverFacePass => facePass?.isNotEmpty == true;
+
+  /// Either a verified face pass or an uploaded selfie URL is present.
+  bool get hasSelfie => serverFacePass || (selfieUrl?.isNotEmpty == true);
+
+  HrAttendanceFix withProof(HrFaceProof proof) => HrAttendanceFix(
+    lat: lat,
+    lng: lng,
+    address: address,
+    geofence: geofence,
+    facePass: proof.facePass ?? facePass,
+    selfieUrl: proof.selfieUrl ?? selfieUrl,
+    verifiedJpeg: proof.verifiedJpeg ?? verifiedJpeg,
+  );
+
+  HrAttendanceFix withSelfieUrl(String url) => HrAttendanceFix(
+    lat: lat,
+    lng: lng,
+    address: address,
+    geofence: geofence,
+    facePass: facePass,
+    selfieUrl: url,
+    verifiedJpeg: verifiedJpeg,
+  );
 }
 
-/// The face pass when the server has no face API yet: the live scan ran on
-/// the phone only, and the punch goes through the plain attendance API.
-const String hrPhoneOnlyFaceCheck = '';
+/// Result of [hrFaceCheck]: either a verified [facePass] from the face API
+/// (plus the captured [verifiedJpeg] in case the backend still requests
+/// `selfieUrl`) or an uploaded [selfieUrl] from `/attendance/selfie-upload`.
+class HrFaceProof {
+  const HrFaceProof.facePass(this.facePass, {this.verifiedJpeg}) : selfieUrl = null;
+  const HrFaceProof.selfieUrl(this.selfieUrl) : facePass = null, verifiedJpeg = null;
+
+  final String? facePass;
+  final String? selfieUrl;
+  final Uint8List? verifiedJpeg;
+
+  bool get hasFacePass => facePass?.isNotEmpty == true;
+  bool get hasSelfieUrl => selfieUrl?.isNotEmpty == true;
+  bool get isValid => hasFacePass || hasSelfieUrl;
+}
 
 /// The checks before every punch and break, in EktaHR's order, as the shift's
 /// switches (HR Settings → shift template) set them:
 ///  1. a location fix when [locate],
 ///  2. the branch geofence when [checkGeofence] (Allow Geolocation),
 ///  3. the live face check when [faceCheck] is given (Allow Selfie): it returns
-///     the face pass, or null when the scan was cancelled or failed.
+///     either a server [facePass] or an uploaded [selfieUrl], or null when the
+///     scan/upload was cancelled or failed.
 /// The fix when all pass; null when one fails (after [onLocationError] or
 /// [onBlocked]; the face scan shows its own reasons).
 Future<HrAttendanceFix?> hrVerifyAttendance({
@@ -264,7 +312,7 @@ Future<HrAttendanceFix?> hrVerifyAttendance({
   required Future<({double lat, double lng})> Function() position,
   required Future<String> Function(double lat, double lng) addressOf,
   required HrGeofence Function(double lat, double lng) geofence,
-  Future<String?> Function(String address)? faceCheck,
+  Future<HrFaceProof?> Function(String address)? faceCheck,
   required void Function(Object error) onLocationError,
   required void Function(String message) onBlocked,
   void Function(String address)? onAddress,
@@ -291,12 +339,59 @@ Future<HrAttendanceFix?> hrVerifyAttendance({
       }
     }
   }
-  String? facePass;
+  HrFaceProof? proof;
   if (faceCheck != null) {
-    facePass = await faceCheck(address);
-    if (facePass == null) return null;
+    proof = await faceCheck(address);
+    if (proof == null || !proof.isValid) return null;
   }
-  return HrAttendanceFix(lat: lat, lng: lng, address: address, geofence: geo, facePass: facePass);
+  return HrAttendanceFix(
+    lat: lat,
+    lng: lng,
+    address: address,
+    geofence: geo,
+    facePass: proof?.facePass,
+    selfieUrl: proof?.selfieUrl,
+    verifiedJpeg: proof?.verifiedJpeg,
+  );
+}
+
+/// Whether [error] indicates the backend rejected a punch because a camera
+/// selfie photo is required (e.g. when `me-context` reported `allowSelfie=false`
+/// while the open attendance record's `shiftId` still requires a selfie, or when
+/// `/attendance/face/*` ran without `skipSelfieCheck` / `log.selfieUrl`).
+bool hrRequiresSelfieError(Object error) {
+  if (error is! ApiException) return false;
+  final m = error.message.toLowerCase();
+  return m.contains('selfie') && m.contains('required');
+}
+
+/// Submits a punch and recovers automatically when the backend rejects with
+/// [hrRequiresSelfieError] (capturing a face check if none ran, or uploading the
+/// already-verified [HrAttendanceFix.verifiedJpeg] to supply `selfieUrl`).
+/// Returns `null` when recovery capture is cancelled by the user.
+Future<Json?> hrSubmitWithSelfieRecovery({
+  required HrAttendanceFix fix,
+  required Future<Json> Function(HrAttendanceFix fix) submit,
+  required Future<String> Function(Uint8List jpeg) uploadSelfie,
+  required Future<HrFaceProof?> Function() captureFace,
+}) async {
+  try {
+    return await submit(fix);
+  } catch (e) {
+    if (!hrRequiresSelfieError(e)) rethrow;
+    var recovered = fix;
+    if (!recovered.hasSelfie) {
+      final proof = await captureFace();
+      if (proof == null || !proof.isValid) return null;
+      recovered = recovered.withProof(proof);
+    }
+    if ((recovered.selfieUrl?.isEmpty ?? true) && recovered.verifiedJpeg != null) {
+      final url = await uploadSelfie(recovered.verifiedJpeg!);
+      recovered = recovered.withSelfieUrl(url);
+      return submit(recovered);
+    }
+    return submit(recovered);
+  }
 }
 
 /// Whether [error] is the server's "Route not found" 404: it has no face API
@@ -306,26 +401,30 @@ bool hrFaceApiMissing(Object error) =>
 
 /// The face check before a punch or break: [serverCheck] once the face API's
 /// [status] answers: it asks an employee with no face saved to register first
-/// (EktaHR's FaceEnrollmentGate). While the server has no face API yet
-/// ([hrFaceApiMissing]), the live scan with the phone's own checks only
-/// ([phoneScan]: one live face, eyes open, sharp). The face pass,
-/// [hrPhoneOnlyFaceCheck] after a phone-only scan, or null when cancelled or
-/// failed (after [onError]).
-Future<String?> hrFaceCheck({
+/// (EktaHR's FaceEnrollmentGate). When the server returns 404 for the face API
+/// ([hrFaceApiMissing]) and [uploadFallback] is provided, it captures and
+/// uploads the selfie via `/attendance/selfie-upload` and returns its URL. An
+/// upload-less local scan is never accepted; if face APIs are unavailable and no
+/// [uploadFallback] succeeds, [onError] reports it and returns null.
+Future<HrFaceProof?> hrFaceCheck({
   required Future<FaceStatus> Function() status,
-  required Future<String?> Function(FaceStatus status) serverCheck,
-  required Future<bool> Function() phoneScan,
+  required Future<HrFaceProof?> Function(FaceStatus status) serverCheck,
+  Future<String?> Function()? uploadFallback,
   required void Function(Object error) onError,
 }) async {
   final FaceStatus s;
   try {
     s = await status();
   } catch (e) {
-    if (hrFaceApiMissing(e)) return await phoneScan() ? hrPhoneOnlyFaceCheck : null;
+    if (hrFaceApiMissing(e) && uploadFallback != null) {
+      final selfieUrl = await uploadFallback();
+      return selfieUrl != null && selfieUrl.isNotEmpty ? HrFaceProof.selfieUrl(selfieUrl) : null;
+    }
     onError(e);
     return null;
   }
-  return serverCheck(s);
+  final proof = await serverCheck(s);
+  return proof != null && proof.isValid ? proof : null;
 }
 
 /// The message when the face API can't be reached for [error].
@@ -523,14 +622,41 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
 
   /// EktaHR's face flow for [faceAction] ([hrFaceCheck]): register the face
   /// once, then the live scan, matched by the server while the camera is open.
-  Future<String?> _faceCheck(HrRepository repo, String faceAction, String title, String address) => hrFaceCheck(
-    status: repo.faceStatus,
-    phoneScan: () async => mounted && await verifyLiveFace(context, title: title, location: address),
-    serverCheck: (status) => _serverFaceCheck(repo, status, faceAction, title, address),
-    onError: (e) => _fail(hrFaceApiError(e)),
-  );
+  /// When `/attendance/face/*` is unavailable (404), captures and uploads the
+  /// selfie for punch-in/punch-out so `selfieUrl` is always provided.
+  Future<HrFaceProof?> _faceCheck(HrRepository repo, String faceAction, String title, String address) {
+    final allowUploadFallback = faceAction == FaceAction.punchIn || faceAction == FaceAction.punchOut;
+    return hrFaceCheck(
+      status: repo.faceStatus,
+      uploadFallback: allowUploadFallback ? () => _uploadFallbackSelfie(repo, title, address) : null,
+      serverCheck: (status) => _serverFaceCheck(repo, status, faceAction, title, address),
+      onError: (e) => _fail(hrFaceApiError(e)),
+    );
+  }
 
-  Future<String?> _serverFaceCheck(
+  Future<String?> _uploadFallbackSelfie(HrRepository repo, String title, String address) async {
+    if (!mounted) return null;
+    String? uploadedUrl;
+    final ok = await verifyLiveFace(
+      context,
+      title: title,
+      location: address,
+      onCaptured: (jpeg) async {
+        try {
+          final url = await repo.uploadAttendanceSelfie(jpeg);
+          if (url.isEmpty) return 'Selfie upload failed. Please try again.';
+          uploadedUrl = url;
+          return null;
+        } catch (e) {
+          if (hrFaceApiMissing(e)) return hrFaceApiError(e);
+          return _err(e, 'Selfie upload failed. Please try again.');
+        }
+      },
+    );
+    return ok ? uploadedUrl : null;
+  }
+
+  Future<HrFaceProof?> _serverFaceCheck(
     HrRepository repo,
     FaceStatus status,
     String faceAction,
@@ -547,6 +673,7 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
     if (!await ensureFaceRegistered(context, repo, enrolled: status.enrolled, actionLabel: label)) return null;
     if (!mounted) return null;
     String? pass;
+    Uint8List? verifiedJpeg;
     final ok = await verifyLiveFace(
       context,
       title: title,
@@ -554,14 +681,17 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
       onCaptured: (jpeg) async {
         try {
           final result = await repo.verifyFace(jpeg, faceAction);
-          if (result.match) pass = result.facePass;
+          if (result.match) {
+            pass = result.facePass;
+            verifiedJpeg = jpeg;
+          }
           return result.issue;
         } catch (e) {
           return _err(e, 'Face verification failed. Please try again.');
         }
       },
     );
-    return ok ? pass : null;
+    return ok && pass != null && pass!.isNotEmpty ? HrFaceProof.facePass(pass, verifiedJpeg: verifiedJpeg) : null;
   }
 
   /// Location, geofence and live face check for [title] ([hrVerifyAttendance]),
@@ -616,19 +746,30 @@ class _EmployeePunchCardState extends State<EmployeePunchCard> {
       );
       if (fix == null) return;
       final geo = fix.geofence;
-      final body = {
-        'employeeId': str(employee, const ['employeeId']),
-        if (fix.lat != null && fix.lng != null) ...{
-          'latitude': fix.lat,
-          'longitude': fix.lng,
-        },
-        if (fix.address.isNotEmpty) 'address': fix.address,
-        if (isIn) 'checkInTime': _hhmm() else 'checkOutTime': _hhmm(),
-      };
+      Future<Json> submit(HrAttendanceFix currentFix) {
+        final body = {
+          'employeeId': str(employee, const ['employeeId']),
+          if (currentFix.lat != null && currentFix.lng != null) ...{
+            'latitude': currentFix.lat,
+            'longitude': currentFix.lng,
+          },
+          if (currentFix.address.isNotEmpty) 'address': currentFix.address,
+          if (currentFix.selfieUrl != null && currentFix.selfieUrl!.isNotEmpty) 'selfieUrl': currentFix.selfieUrl,
+          if (isIn) 'checkInTime': _hhmm() else 'checkOutTime': _hhmm(),
+        };
+        return currentFix.serverFacePass
+            ? repo.faceAttendance(faceAction, body, currentFix.facePass!)
+            : (isIn ? repo.punchIn(body) : repo.punchOut(body));
+      }
+
       try {
-        final res = fix.serverFacePass
-            ? await repo.faceAttendance(faceAction, body, fix.facePass!)
-            : (isIn ? await repo.punchIn(body) : await repo.punchOut(body));
+        final res = await hrSubmitWithSelfieRecovery(
+          fix: fix,
+          submit: submit,
+          uploadSelfie: repo.uploadAttendanceSelfie,
+          captureFace: () => _faceCheck(repo, faceAction, isIn ? 'Punch In' : 'Punch Out', fix.address),
+        );
+        if (res == null) return;
         final saved = asJson(res['data']);
         final branchName = str(saved, const ['branchName']).isNotEmpty
             ? str(saved, const ['branchName'])

@@ -148,50 +148,139 @@ class LeadsTableView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.panel;
+    final headStyle = AppFonts.panel(size: 11.5, weight: FontWeight.w700, color: c.textSecondary, letterSpacing: 0.3);
+
+    Widget headerCell(String label, double width, {Alignment alignment = Alignment.centerLeft}) => SizedBox(
+      width: width,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        child: Align(
+          alignment: alignment,
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: headStyle),
+        ),
+      ),
+    );
+
+    const wId = 138.0;
+    const wCustomer = 175.0;
+    const wLocation = 185.0;
+    const wSource = 115.0;
+    const wAssigned = 145.0;
+    const wStage = 128.0;
+    const wStatus = 96.0;
+    const wActions = 64.0;
+    const totalWidth = wId + wCustomer + wLocation + wSource + wAssigned + wStage + wStatus + wActions;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // The Lead ID column sorter (descend → ascend → off) + right-side filter.
-        Row(
-          children: [
-            TextButton.icon(
-              onPressed: onSortId,
-              icon: Icon(
-                idDescending == null
-                    ? Icons.unfold_more_rounded
-                    : (idDescending! ? Icons.arrow_downward : Icons.arrow_upward),
-                size: 15,
-              ),
-              label: const Text('Lead ID'),
-            ),
-            if (trailing != null) ...[
-              const SizedBox(width: 8),
-              Expanded(
-                child: Align(alignment: Alignment.centerRight, child: trailing!),
-              ),
-            ],
-          ],
-        ),
-        if (rows.isEmpty)
+        if (trailing != null)
           Padding(
-            padding: const EdgeInsets.all(24),
-            child: Center(child: Text('No data', style: AppFonts.panel(size: 13, color: c.textMuted))),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Align(alignment: Alignment.centerRight, child: trailing!),
           ),
-        for (final l in rows) Padding(padding: const EdgeInsets.only(bottom: 8), child: _row(context, l)),
+        Container(
+          decoration: BoxDecoration(
+            color: c.bgCard,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: c.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  color: c.bgMuted,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: wId,
+                        child: InkWell(
+                          onTap: onSortId,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('Lead ID', style: headStyle),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  idDescending == null
+                                      ? Icons.unfold_more_rounded
+                                      : (idDescending! ? Icons.arrow_downward : Icons.arrow_upward),
+                                  size: 14,
+                                  color: c.action,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      headerCell('CUSTOMER', wCustomer),
+                      headerCell('LOCATION / ADDRESS', wLocation),
+                      headerCell('SOURCE', wSource),
+                      headerCell('ASSIGNED TO', wAssigned),
+                      headerCell('STAGE', wStage),
+                      headerCell('STATUS', wStatus),
+                      headerCell('ACTIONS', wActions, alignment: Alignment.center),
+                    ],
+                  ),
+                ),
+                if (rows.isEmpty)
+                  SizedBox(
+                    width: totalWidth,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28),
+                      child: Center(
+                        child: Text('No data', style: AppFonts.panel(size: 13, color: c.textMuted)),
+                      ),
+                    ),
+                  )
+                else
+                  for (final l in rows)
+                    _tableRow(
+                      context,
+                      l,
+                      wId: wId,
+                      wCustomer: wCustomer,
+                      wLocation: wLocation,
+                      wSource: wSource,
+                      wAssigned: wAssigned,
+                      wStage: wStage,
+                      wStatus: wStatus,
+                      wActions: wActions,
+                    ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  /// One table row as a tile with the web columns only: Lead ID, Customer
-  /// Name (+ tags), Delivery District / Address, Source, Assigned Staff,
-  /// Stage, Status and Actions.
-  Widget _row(BuildContext context, CrmLead l) {
+  Widget _tableRow(
+    BuildContext context,
+    CrmLead l, {
+    required double wId,
+    required double wCustomer,
+    required double wLocation,
+    required double wSource,
+    required double wAssigned,
+    required double wStage,
+    required double wStatus,
+    required double wActions,
+  }) {
     final c = context.panel;
-    final small = AppFonts.panel(size: 12.5, color: c.textSecondary);
+    final small = AppFonts.panel(size: 12, color: c.textSecondary);
+    Widget cell(double width, Widget child) => SizedBox(
+      width: width,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9), child: child),
+    );
     Widget text(String s, {TextStyle? style}) =>
         Text(s.isEmpty ? '—' : s, maxLines: 1, overflow: TextOverflow.ellipsis, style: style ?? small);
 
-    // Delivery District / Address column.
     final place = leadPlace(l);
     final rawAddress = str(l.raw, const ['address']);
     final address = rawAddress.isNotEmpty && rawAddress != '—' && rawAddress != place ? rawAddress : '';
@@ -200,114 +289,114 @@ class LeadsTableView extends StatelessWidget {
     final assignee = l.isAssigned ? l.assignedTo : '';
     final stage = leadStageLabel(l);
     final menu = menuOf(l);
-    return PanelCard(
+
+    return InkWell(
       onTap: () => onOpen(l),
-      padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(child: IdChip(l.leadId)),
-                    const Spacer(),
-                    Flexible(flex: 3, child: Pill(stage, color: leadStageColor(stage), dense: true)),
-                    const SizedBox(width: 5),
-                    InkWell(
-                      onTap: l.isActive || onActivate == null ? null : () => onActivate!(l),
-                      borderRadius: BorderRadius.circular(99),
-                      child: Pill(
-                        l.isActive ? 'Active' : 'Inactive',
-                        color: l.isActive ? c.success : c.danger,
-                        dense: true,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                text(
-                  str(l.raw, const ['customerName']),
-                  style: AppFonts.panel(size: 14, weight: FontWeight.w700, color: c.textPrimary),
-                ),
-                if (l.listLeadType == 'existing' || l.isRepeatLead || leadHasAgentGuarantee(l))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Wrap(
-                      spacing: 4,
-                      runSpacing: 3,
+      child: Container(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: c.borderSubtle))),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            cell(wId, Align(alignment: Alignment.centerLeft, child: IdChip(l.leadId))),
+            cell(
+              wCustomer,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  text(
+                    str(l.raw, const ['customerName']),
+                    style: AppFonts.panel(size: 12.5, weight: FontWeight.w700, color: c.textPrimary),
+                  ),
+                  if (l.listLeadType == 'existing' || l.isRepeatLead || leadHasAgentGuarantee(l)) ...[
+                    const SizedBox(height: 3),
+                    Wrap(
+                      spacing: 3,
+                      runSpacing: 2,
                       children: [
                         if (leadHasAgentGuarantee(l))
-                          const MiniTag('Convert into Customer Guarantee from Agent', color: Color(0xFF16A34A)),
+                          const MiniTag('Guarantee', color: Color(0xFF16A34A)),
                         if (l.listLeadType == 'existing') const MiniTag('Lead Existed', color: Color(0xFF2563EB)),
                         if (l.isRepeatLead) MiniTag(leadRepeatedLabel(l), color: const Color(0xFF7C3AED)),
                       ],
                     ),
-                  ),
-                const SizedBox(height: 5),
-                Row(
-                  children: [
-                    Icon(Icons.location_on_outlined, size: 14, color: c.action),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: text(
-                        place.isNotEmpty && place != '—' ? place : (whatsapp ? 'WhatsApp Inquiry' : '—'),
-                        style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.textPrimary),
-                      ),
-                    ),
                   ],
-                ),
-                if (addressPending)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 19, top: 2),
-                    child: MiniTag('Address to be collected', color: c.warning),
-                  )
-                else if (address.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 19),
-                    child: text(address, style: AppFonts.panel(size: 11.5, color: c.textMuted)),
-                  ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    leadTableIsAgent(l)
-                        ? MiniTag(
-                            leadAgentTag(l).isEmpty ? 'Agent' : leadAgentTag(l),
-                            color: const Color(0xFF0891B2),
-                            icon: Icons.person_outline_rounded,
-                          )
-                        : MiniTag(
-                            l.isReferral ? 'Referral' : _capitalize(l.sourceKey),
-                            color: leadSourceTagColor(l.sourceKey, fallback: const Color(0xFF2563EB)),
-                          ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: assignee.isNotEmpty
-                          ? Row(
-                              children: [
-                                InitialsAvatar(assignee, size: 22, color: const Color(0xFF0284C7)),
-                                const SizedBox(width: 6),
-                                Expanded(child: text(assignee)),
-                              ],
-                            )
-                          : text(
-                              'Unassigned',
-                              style: AppFonts.panel(size: 12.5, color: c.textMuted).copyWith(fontStyle: FontStyle.italic),
-                            ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          menu ??
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 10, 0),
-                child: Text('—', style: AppFonts.panel(size: 12, color: c.textMuted)),
+                ],
               ),
-        ],
+            ),
+            cell(
+              wLocation,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  text(
+                    place.isNotEmpty && place != '—' ? place : (whatsapp ? 'WhatsApp Inquiry' : '—'),
+                    style: AppFonts.panel(size: 12, weight: FontWeight.w600, color: c.textPrimary),
+                  ),
+                  if (addressPending) ...[
+                    const SizedBox(height: 2),
+                    MiniTag('Address to be collected', color: c.warning),
+                  ] else if (address.isNotEmpty)
+                    text(address, style: AppFonts.panel(size: 11, color: c.textMuted)),
+                ],
+              ),
+            ),
+            cell(
+              wSource,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: leadTableIsAgent(l)
+                    ? MiniTag(
+                        leadAgentTag(l).isEmpty ? 'Agent' : leadAgentTag(l),
+                        color: const Color(0xFF0891B2),
+                        icon: Icons.person_outline_rounded,
+                      )
+                    : MiniTag(
+                        l.isReferral ? 'Referral' : _capitalize(l.sourceKey),
+                        color: leadSourceTagColor(l.sourceKey, fallback: const Color(0xFF2563EB)),
+                      ),
+              ),
+            ),
+            cell(
+              wAssigned,
+              assignee.isNotEmpty
+                  ? Row(
+                      children: [
+                        InitialsAvatar(assignee, size: 20, color: const Color(0xFF0284C7)),
+                        const SizedBox(width: 6),
+                        Expanded(child: text(assignee)),
+                      ],
+                    )
+                  : text(
+                      'Unassigned',
+                      style: AppFonts.panel(size: 12, color: c.textMuted).copyWith(fontStyle: FontStyle.italic),
+                    ),
+            ),
+            cell(wStage, Align(alignment: Alignment.centerLeft, child: Pill(stage, color: leadStageColor(stage), dense: true))),
+            cell(
+              wStatus,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: InkWell(
+                  onTap: l.isActive || onActivate == null ? null : () => onActivate!(l),
+                  borderRadius: BorderRadius.circular(99),
+                  child: Pill(
+                    l.isActive ? 'Active' : 'Inactive',
+                    color: l.isActive ? c.success : c.danger,
+                    dense: true,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: wActions,
+              child: Center(
+                child: menu ?? Text('—', style: AppFonts.panel(size: 12, color: c.textMuted)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

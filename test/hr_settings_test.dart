@@ -1,6 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:rpc_builders_supply/core/network/api_client.dart';
+import 'package:rpc_builders_supply/core/storage/session_store.dart';
+import 'package:rpc_builders_supply/core/theme/app_theme.dart';
+import 'package:rpc_builders_supply/core/utils/json.dart';
+import 'package:rpc_builders_supply/data/models/staff_models.dart';
+import 'package:rpc_builders_supply/data/repositories/staff_repository.dart';
+import 'package:rpc_builders_supply/features/staff/hr/hr_repository.dart';
 import 'package:rpc_builders_supply/features/staff/hr/settings/hr_settings_models.dart';
+import 'package:rpc_builders_supply/features/staff/hr/settings/hr_settings_screen.dart';
+import 'package:rpc_builders_supply/state/auth_controller.dart';
+import 'package:rpc_builders_supply/state/notification_center.dart';
+import 'package:rpc_builders_supply/state/theme_controller.dart';
 
 // HR Settings logic ported from HrSettings.jsx, AddShiftTemplate.jsx and
 // data/hrsettingsdata.js.
@@ -432,4 +445,261 @@ void main() {
       expect(clampRadius(10), 50);
     });
   });
+
+  group('event templates', () {
+    final ev1 = HrEvent({
+      '_id': 'ev1',
+      'eventId': 'EVT-001',
+      'title': 'Annual Townhall',
+      'eventType': 'Company Event',
+      'eventDate': '2027-01-10',
+      'eventEndDate': '2027-01-12',
+      'branchId': 'BRN-001',
+      'branchName': 'Chennai Main',
+      'status': 'Active',
+      'description': 'All hands',
+    });
+
+    test('event model getters and payload', () {
+      expect(ev1.dateRangeText, '2027-01-10 → 2027-01-12');
+      final p = eventPayload(
+        title: '  Safety Workshop  ',
+        eventType: 'Training',
+        start: DateTime(2027, 2, 1),
+        end: DateTime(2027, 2, 2),
+        branchId: 'BRN-001',
+        branch: HrBranch({'branchId': 'BRN-001', 'branchName': 'Chennai Main'}),
+        status: 'Active',
+        description: '  Mandatory  ',
+      );
+      expect(p['title'], 'Safety Workshop');
+      expect(p['eventDate'], '2027-02-01');
+      expect(p['eventEndDate'], '2027-02-02');
+      expect(p['branchName'], 'Chennai Main');
+      expect(p['description'], 'Mandatory');
+    });
+
+    test('filterEvents searches across id, title, type and branch and matches status condition', () {
+      final ev2 = HrEvent({'eventId': 'EVT-002', 'title': 'Audit', 'status': 'Inactive'});
+      expect(filterEvents([ev1, ev2], search: 'townhall').length, 1);
+      expect(
+        filterEvents([ev1, ev2], conditions: const [SettingsCondition('status', 'Inactive')]).single.eventId,
+        'EVT-002',
+      );
+    });
+  });
+
+  group('incentive templates and calculations', () {
+    test('normalizeIncentiveSettings falls back to 4 defaults and preserves api values', () {
+      expect(normalizeIncentiveSettings(null).length, 4);
+      final parsed = normalizeIncentiveSettings({
+        'data': {
+          'settings': [
+            {'key': 'converted', 'type': 'Converted', 'percentage': 7, 'enabled': true},
+            {'key': 'followupdone', 'type': 'Followup Done', 'percentage': 2, 'enabled': false},
+          ],
+        },
+      });
+      expect(parsed.length, 2);
+      expect((parsed.first.percentage, parsed.last.enabled), (7, false));
+    });
+
+    test('calculateCategoryRow & calculateIncentiveTotals match salaryCalculations.js', () {
+      final row = calculateCategoryRow({
+        'key': 'cement',
+        'category': 'Cement',
+        'targetUnits': 100,
+        'achievedUnits': 110,
+        'unitRate': 300,
+        'profitPerUnit': 10,
+        'incentivePercent': 5,
+      });
+      expect(row['targetApproxValue'], 30000);
+      expect(row['targetProfit'], 1000);
+      expect(row['targetIncentive'], 50);
+      expect(row['isQualified'], isTrue);
+      expect(row['inValue'], 55);
+
+      final totals = calculateIncentiveTotals([row]);
+      expect(totals['totalTargetQuantity'], 100);
+      expect(totals['totalTargetValue'], 30000);
+      expect(totals['targetIncentiveAmount'], 50);
+      expect(totals['incentiveAmount'], 55);
+    });
+
+    test('HrIncentive computes fallback target qty & value', () {
+      final inc = HrIncentive({
+        'incentiveId': 'INC-001',
+        'templateName': 'Q1 Sales',
+        'assignedEmployees': ['EMP-1', 'EMP-2'],
+        'incentiveTypes': ['Converted', 'Dispatched'],
+        'rowsByType': {
+          'Converted': [
+            {'targetUnits': 10, 'unitRate': 500},
+          ],
+          'Dispatched': [
+            {'targetUnits': 5, 'unitRate': 200},
+          ],
+        },
+      });
+      expect(inc.displayTitle, 'Q1 Sales');
+      expect(inc.subtitle, 'Applied to 2 employee(s)');
+      expect(inc.targetQty, 15);
+      expect(inc.targetValue, 6000);
+    });
+  });
+
+  group('payslip template', () {
+    test('hydrates from HrSettingsData and serializes via toJson', () {
+      final s = HrSettingsData.from({
+        'payslipTemplate': {
+          'companyName': 'RPC TEST CO',
+          'payslipTitle': 'MONTHLY PAYSLIP',
+          'primaryColor': '#112233',
+          'showBankDetails': false,
+        },
+      });
+      expect(s.payslipTemplate.companyName, 'RPC TEST CO');
+      expect(s.payslipTemplate.payslipTitle, 'MONTHLY PAYSLIP');
+      expect(s.payslipTemplate.primaryColor, '#112233');
+      expect(s.payslipTemplate.showBankDetails, isFalse);
+      expect(s.payslipTemplate.showAttendanceSummary, isTrue);
+      expect(s.payslipTemplate.toJson()['companyName'], 'RPC TEST CO');
+    });
+  });
+
+  group('HrSettingsScreen 6 tabs', () {
+    testWidgets('renders all 6 web tabs and navigates Event, Incentive and Payslip tabs', (tester) async {
+      GoogleFonts.config.allowRuntimeFetching = false;
+      tester.view.physicalSize = const Size(1280, 1800);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+
+      final auth = _FakeAuth();
+      await auth.debugSignInForTest(const {
+        '_id': 'u1',
+        'fullName': 'Super Admin',
+        'email': 'superadmin@rpcbuilders.com',
+        'roleName': 'SuperAdmin',
+      });
+      final repo = _FakeHrSettingsRepo();
+
+      final staffRepo = _FakeStaffRepo();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthController>.value(value: auth),
+            ChangeNotifierProvider<ThemeController>(create: (_) => ThemeController()),
+            ChangeNotifierProvider<NotificationCenter>(create: (_) => NotificationCenter(auth, staffRepo)),
+            Provider<StaffRepository>.value(value: staffRepo),
+            Provider<HrRepository>.value(value: repo),
+          ],
+          child: MaterialApp(theme: AppTheme.panel(dark: false), home: const HrSettingsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Unified Shift Templates'), findsNothing);
+      expect(find.text('Attendance Templates (1)'), findsOneWidget);
+      expect(find.text('Branch Settings (1)'), findsOneWidget);
+      expect(find.text('Holiday Settings (1)'), findsOneWidget);
+      expect(find.text('Event Templates (1)'), findsOneWidget);
+      expect(find.text('Incentive Templates (1)'), findsOneWidget);
+      expect(find.text('Payslip Template'), findsOneWidget);
+      expect(find.text('Create Attendance Template'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Event Templates (1)'));
+      await tester.tap(find.text('Event Templates (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Annual Townhall'), findsOneWidget);
+      expect(find.text('Add Event Template'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Incentive Templates (1)'));
+      await tester.tap(find.text('Incentive Templates (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sales Target'), findsOneWidget);
+      expect(find.text('Incentive Settings'), findsOneWidget);
+      expect(find.text('Add Incentive Template'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Payslip Template'));
+      await tester.tap(find.text('Payslip Template'));
+      await tester.pumpAndSettle();
+      expect(find.text('Payslip Settings & Template Configuration'), findsOneWidget);
+      expect(find.text('Live Preview'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Live Preview'));
+      await tester.tap(find.text('Live Preview'));
+      await tester.pumpAndSettle();
+      expect(find.text('Payslip Template Live Preview'), findsOneWidget);
+      expect(find.text('Karthikeyan Subramanian'), findsOneWidget);
+    });
+  });
+}
+
+class _FakeAuth extends AuthController {
+  _FakeAuth() : super(ApiClient(), SessionStore());
+}
+
+class _FakeStaffRepo extends StaffRepository {
+  _FakeStaffRepo() : super(ApiClient());
+
+  @override
+  Future<List<InventoryItem>> inventory() async => const [];
+
+  @override
+  Future<int> unreadCount() async => 0;
+}
+
+class _FakeHrSettingsRepo extends HrRepository {
+  _FakeHrSettingsRepo() : super(ApiClient());
+
+  @override
+  Future<Json> hrSettings() async => {
+    'activeTemplateId': 'TPL-001',
+    'shiftTemplates': [
+      {'id': 'TPL-001', 'templateId': 'TPL-001', 'templateName': 'Day Shift', 'shiftName': 'Day Shift'},
+    ],
+    'branches': [
+      {'id': 'BRN-001', 'branchId': 'BRN-001', 'branchName': 'Chennai Main', 'status': 'Active'},
+    ],
+    'holidays': [
+      {'id': 'HOL-001', 'holidayId': 'HOL-001', 'holidayName': 'Pongal', 'status': 'Active'},
+    ],
+    'payslipTemplate': {'companyName': 'RPC BUILDERS SUPPLY', 'payslipTitle': 'SALARY PAYSLIP'},
+  };
+
+  @override
+  Future<List<Json>> hrEvents([Map<String, dynamic>? params]) async => [
+    {
+      '_id': 'ev1',
+      'eventId': 'EVT-001',
+      'title': 'Annual Townhall',
+      'eventType': 'Company Event',
+      'eventDate': '2027-01-10',
+      'status': 'Active',
+    },
+  ];
+
+  @override
+  Future<List<Json>> incentives([Map<String, dynamic>? params]) async => [
+    {
+      '_id': 'inc1',
+      'incentiveId': 'INC-001',
+      'templateName': 'Sales Target',
+      'incentiveMonth': '2026-12',
+      'incentiveTypes': ['Converted'],
+      'totalTargetQuantity': 10,
+      'totalTargetValue': 50000,
+    },
+  ];
+
+  @override
+  Future<Json> incentiveSettings() async => {
+    'data': {
+      'settings': [
+        {'key': 'converted', 'type': 'Converted', 'percentage': 5, 'enabled': true},
+      ],
+    },
+  };
 }

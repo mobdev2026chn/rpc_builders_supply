@@ -32,7 +32,7 @@ class PanelCard extends StatelessWidget {
   const PanelCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(14),
+    this.padding = const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
     this.onTap,
     this.margin,
   });
@@ -49,14 +49,14 @@ class PanelCard extends StatelessWidget {
       padding: margin ?? EdgeInsets.zero,
       child: Material(
         color: c.bgCard,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           onTap: onTap,
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: c.borderCard),
             ),
             child: child,
@@ -126,19 +126,19 @@ class KpiTile extends StatelessWidget {
     final c = context.panel;
     return PanelCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       child: Row(
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
               color: color.withValues(alpha: c.isDark ? 0.18 : 0.1),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(9),
             ),
-            child: Icon(icon, size: 20, color: color),
+            child: Icon(icon, size: 18, color: color),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,19 +150,19 @@ class KpiTile extends StatelessWidget {
                   child: Text(
                     value,
                     style: AppFonts.panel(
-                      size: 18,
+                      size: 16.5,
                       weight: FontWeight.w800,
                       color: c.textPrimary,
                       height: 1.1,
                     ),
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppFonts.panel(size: 11.5, weight: FontWeight.w500, color: c.textMuted),
+                  style: AppFonts.panel(size: 11, weight: FontWeight.w500, color: c.textMuted),
                 ),
               ],
             ),

@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/network/api_client.dart';
@@ -127,6 +130,23 @@ class HrRepository {
 
   Future<Json> punchIn(Json body) => _post('/attendance/punch-in', body);
   Future<Json> punchOut(Json body) => _post('/attendance/punch-out', body);
+
+  /// POST /attendance/selfie-upload — uploads captured JPEG selfie bytes via
+  /// the shared multipart helper and returns the stored image URL.
+  Future<String> uploadAttendanceSelfie(Uint8List jpeg) async {
+    final name = 'selfie-${DateTime.now().millisecondsSinceEpoch}.jpg';
+    final file = PickedUpload(
+      XFile.fromData(jpeg, name: name, mimeType: 'image/jpeg'),
+      name: name,
+    );
+    final uploaded = await _upload('/attendance/selfie-upload', file);
+    final url = str(uploaded, const ['url']);
+    if (url.isEmpty) {
+      throw ApiException('Selfie upload failed. Please try again.');
+    }
+    return url;
+  }
+
   Future<Json> startBreak(Json body) => _post('/attendance/break-start', body);
   Future<Json> endBreak(Json body) => _post('/attendance/break-end', body);
 
@@ -212,4 +232,33 @@ class HrRepository {
   Future<Json> createHoliday(Json body) => _post('/hr/settings/holidays', body);
   Future<Json> updateHoliday(String id, Json body) => _put('/hr/settings/holidays/$id', body);
   Future<Json> deleteHoliday(String id) => _delete('/hr/settings/holidays/$id');
+
+  Future<Json> updatePayslipTemplate(Json body) => _put('/hr/settings/payslip-template', body);
+  Future<Json> uploadPayslipAsset(PickedUpload file) => _upload('/hr/settings/payslip-template/upload', file);
+
+  // ─── HR Calendar Events (hrCalendarApi) ───────────────────────────────────
+
+  Future<List<Json>> hrEvents([Map<String, dynamic>? params]) => _list('/hr/calendar/events', params);
+  Future<Json> createHrEvent(Json body) => _post('/hr/calendar/events', body);
+  Future<Json> updateHrEvent(String id, Json body) => _put('/hr/calendar/events/$id', body);
+  Future<Json> deleteHrEvent(String id) => _delete('/hr/calendar/events/$id');
+
+  // ─── Incentives & Incentive Settings (salaryApi) ──────────────────────────
+
+  Future<List<Json>> salaryStructures([Map<String, dynamic>? params]) => _list('/hr/salary/structures', params);
+  Future<List<Json>> incentives([Map<String, dynamic>? params]) => _list('/hr/salary/incentives', params);
+  Future<Json> incentiveById(String id) => _object('/hr/salary/incentives/$id');
+  Future<Json> createIncentive(Json body) => _post('/hr/salary/incentives', body);
+  Future<Json> updateIncentive(String id, Json body) => _put('/hr/salary/incentives/$id', body);
+  Future<Json> calculateIncentiveAchievements(String id, [Json? body]) =>
+      _post('/hr/salary/incentives/$id/calculate', body);
+  Future<Json> deleteIncentive(String id) => _delete('/hr/salary/incentives/$id');
+
+  Future<Json> incentiveSettings() => _object('/hr/salary/incentive-settings');
+  Future<Json> updateIncentiveSettings(Json body) => _put('/hr/salary/incentive-settings', body);
+
+  /// Auxiliary lookups for Add / Edit Incentive Template.
+  Future<Json> leadEnums() => _object('/leads/enums');
+  Future<List<Json>> websiteCategories() => _list('/categories');
+  Future<List<Json>> activeAgents() => _list('/agents', {'limit': 1000}, const ['agents']);
 }

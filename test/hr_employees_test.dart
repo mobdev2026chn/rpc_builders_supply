@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rpc_builders_supply/core/network/api_client.dart';
 import 'package:rpc_builders_supply/core/storage/session_store.dart';
 import 'package:rpc_builders_supply/core/theme/app_theme.dart';
 import 'package:rpc_builders_supply/core/utils/json.dart';
 import 'package:rpc_builders_supply/features/staff/hr/employees/employee_detail_screen.dart';
+import 'package:rpc_builders_supply/features/staff/hr/employees/employee_extras_sheets.dart';
 import 'package:rpc_builders_supply/features/staff/hr/employees/employee_form_screen.dart';
 import 'package:rpc_builders_supply/features/staff/hr/employees/employee_models.dart';
 import 'package:rpc_builders_supply/features/staff/hr/employees/employees_screen.dart';
@@ -254,6 +256,7 @@ Future<void> _pump(WidgetTester tester, Widget home, {HrRepository? repo, double
 
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test('search, joining range and conditions filter like Employees.jsx', () {
     final rows = _employees;
@@ -722,6 +725,37 @@ void main() {
     await tester.tap(find.text('Assets'));
     await tester.pumpAndSettle();
     expect(find.text('Asset Clearance: Pending Clearance'), findsOneWidget);
+    await tester.ensureVisible(find.text('Salary & Incentives'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Salary & Incentives'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salary Details'), findsOneWidget);
+    expect(find.text('Incentive Collection & Targets'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Employees list opens Salary Bank Details Reminder and Period Target', (tester) async {
+    await _pump(tester, const EmployeesScreen());
+    expect(missingSalaryBankFields(Employee(_rows.first)), [
+      'Account holder name',
+      'Bank name',
+      'Account number',
+      'IFSC code',
+    ]);
+
+    await tester.tap(find.byTooltip('Salary Bank Details Reminder'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salary Bank Details Reminder'), findsOneWidget);
+    expect(find.textContaining('3 current employee(s) need salary bank details'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Actions for Arun Kumar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Period Target'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Period Target — Arun Kumar (EMP-001)'), findsOneWidget);
+    expect(find.text("No incentive template linked to this employee's salary structure"), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -21,6 +21,7 @@ import 'crm_core_repository.dart';
 import 'crm_core_widgets.dart';
 import 'lead_actions.dart';
 import 'lead_inactivity_sheet.dart';
+import 'leads_history_screens.dart';
 import 'leads_views.dart';
 
 // Lead Management — the live web page `erp/crm-sales/leads` (Leads.jsx).
@@ -462,7 +463,9 @@ class LeadsListScreen extends StatefulWidget {
   State<LeadsListScreen> createState() => _LeadsListScreenState();
 }
 
-class _LeadsListScreenState extends State<LeadsListScreen> {
+class _LeadsListScreenState extends State<LeadsListScreen> with TickerProviderStateMixin {
+  TabController? _mainTabs;
+  bool _canSeePerformance = false;
   List<CrmLead>? _leads;
 
   /// The leads the user may see, converted ones dropped, as [leadListRecord]s.
@@ -508,15 +511,40 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
       if (!mounted) return;
       _load(first: true);
       final perms = LeadPerms.of(context, listen: false);
-      switch (viewParam) {
-        case 'performance' when perms.canSeePerformance:
-          _pushAndReload('/staff/leads/performance');
-        case 'history':
-          _pushAndReload('/staff/leads/history');
-        case 'deleted':
-          _pushAndReload('/staff/leads/history?tab=deleted');
+      if (viewParam == 'deleted') {
+        _pushAndReload('/staff/leads/history?tab=deleted');
+      } else if (viewParam == 'performance' && perms.canSeePerformance) {
+        _mainTabs?.animateTo(1);
+      } else if (viewParam == 'history') {
+        _mainTabs?.animateTo(perms.canSeePerformance ? 2 : 1);
       }
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final canPerf = LeadPerms.of(context).canSeePerformance;
+    final len = canPerf ? 3 : 2;
+    if (_mainTabs == null || _canSeePerformance != canPerf || _mainTabs!.length != len) {
+      final oldIdx = _mainTabs?.index ?? 0;
+      _mainTabs?.dispose();
+      _canSeePerformance = canPerf;
+      final qTab = (widget.initialQuery['tab'] ?? widget.initialQuery['view'] ?? '').trim().toLowerCase();
+      var initialIdx = oldIdx.clamp(0, len - 1);
+      if (qTab == 'performance' && canPerf) {
+        initialIdx = 1;
+      } else if (qTab == 'history') {
+        initialIdx = canPerf ? 2 : 1;
+      }
+      _mainTabs = TabController(length: len, initialIndex: initialIdx, vsync: this);
+    }
+  }
+
+  @override
+  void dispose() {
+    _mainTabs?.dispose();
+    super.dispose();
   }
 
   Future<void> _load({bool first = false}) async {
@@ -601,6 +629,8 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
 
   int? get _inactivityDays => _crmSettings == null ? null : leadInactivityDays(_crmSettings!);
 
+  int? get _conversionDays => _crmSettings == null ? null : leadConversionDays(_crmSettings!);
+
   String get _activeNotice =>
       'Active leads cannot be manually deactivated. They become inactive automatically when there are '
       '${leadInactivityRuleText(_inactivityDays)}.';
@@ -613,6 +643,7 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
   /// clearFilters of the web: every filter and the search, then a refetch.
   void _clearFilters() {
     _setFilter(() {
+      _initialSearch = '';
       _f.clear();
       _searchEpoch++;
     });
@@ -669,6 +700,93 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
     if (await markLeadActive(context, lead, confirm: confirm, activeMessage: _activeNotice)) _load();
   }
 
+  Future<void> _openStageModal(CrmLead lead, {required String performedBy}) async {
+    const stages = [
+      'Untouched',
+      'Quotation Raised',
+      'Possible to Convert',
+      'Long Follow-up',
+      'Unqualified',
+    ];
+    var selected = stages.contains(lead.stage) ? lead.stage : 'Untouched';
+    var saving = false;
+    final updated = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: context.panel.bgCard,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final c = ctx.panel;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Update Lead Stage — ${str(lead.raw, const ['customerName']).isEmpty ? lead.leadId : str(lead.raw, const ['customerName'])}',
+                  style: AppFonts.panel(size: 16, weight: FontWeight.w700, color: c.textPrimary),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: selected,
+                  decoration: const InputDecoration(labelText: 'Lead Stage', isDense: true),
+                  items: [for (final s in stages) DropdownMenuItem(value: s, child: Text(s))],
+                  onChanged: saving ? null : (v) => setSheet(() => selected = v ?? selected),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                setSheet(() => saving = true);
+                                try {
+                                  await CrmCoreRepository.of(
+                                    context,
+                                  ).updateStage(lead.id, selected, performedBy: performedBy);
+                                  if (!ctx.mounted) return;
+                                  showSnack(ctx, 'Lead stage updated to "$selected".');
+                                  Navigator.of(ctx).pop(true);
+                                } catch (e) {
+                                  if (ctx.mounted) {
+                                    setSheet(() => saving = false);
+                                    showErrorSnack(ctx, e);
+                                  }
+                                }
+                              },
+                        style: FilledButton.styleFrom(backgroundColor: c.action, foregroundColor: Colors.white),
+                        child: saving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Text('Update Stage'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (updated == true && mounted) _load();
+  }
+
   Future<void> _moveLead(CrmLead lead, String typeKey) async {
     if (isKanbanMoveBlocked(lead, typeKey)) {
       showSnack(context, existingToNewBlocked);
@@ -707,6 +825,7 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
   @override
   Widget build(BuildContext context) {
     final perms = LeadPerms.of(context);
+    final tabs = _mainTabs!;
     return RequireAccess(
       module: ModuleKeys.crm,
       submodule: 'leads',
@@ -714,7 +833,7 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const LiveTitle(Text('Lead Management')),
-flexibleSpace: const AppBarSkyline(),
+          flexibleSpace: const AppBarSkyline(),
           actions: [
             IconButton(
               tooltip: 'Refresh',
@@ -722,18 +841,58 @@ flexibleSpace: const AppBarSkyline(),
               icon: const Icon(Icons.refresh_rounded),
             ),
           ],
+          bottom: TabBar(
+            controller: tabs,
+            isScrollable: false,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+            tabs: [
+              const Tab(
+                icon: Icon(Icons.table_rows_outlined, size: 17),
+                iconMargin: EdgeInsets.only(bottom: 2),
+                child: Text('Leads', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              if (perms.canSeePerformance)
+                const Tab(
+                  icon: Icon(Icons.emoji_events_outlined, size: 17),
+                  iconMargin: EdgeInsets.only(bottom: 2),
+                  child: Text('Sales Ranking', maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              const Tab(
+                icon: Icon(Icons.history_rounded, size: 17),
+                iconMargin: EdgeInsets.only(bottom: 2),
+                child: Text('Lead History', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ],
+          ),
         ),
-        body: _body(perms),
+        body: TabBarView(
+          controller: tabs,
+          children: [
+            _body(perms),
+            if (perms.canSeePerformance)
+              SalesPerformanceScreen(
+                embedded: true,
+                onViewLeads: (name) {
+                  setState(() {
+                    _view = LeadView.table;
+                    _initialSearch = name;
+                    _f.query = name;
+                    _searchEpoch++;
+                    _page = 1;
+                  });
+                  tabs.animateTo(0);
+                },
+              ),
+            const LeadsHistoryScreen(embedded: true),
+          ],
+        ),
       ),
     );
   }
 
-  List<LeadView> _views(LeadPerms perms) => [
-    for (final v in LeadView.values)
-      if (v != LeadView.performance || perms.canSeePerformance) v,
-  ];
+  List<LeadView> _views() => const [LeadView.table, LeadView.card, LeadView.kanban, LeadView.calendar];
 
-  Widget _viewBar(LeadPerms perms) {
+  Widget _viewBar() {
     final c = context.panel;
     return SizedBox(
       height: 46,
@@ -741,7 +900,7 @@ flexibleSpace: const AppBarSkyline(),
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
         children: [
-          for (final v in _views(perms))
+          for (final v in _views())
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: ChoiceChip(
@@ -769,7 +928,21 @@ flexibleSpace: const AppBarSkyline(),
             icon: Icons.restore_from_trash_outlined,
             onPressed: () => _pushAndReload('/staff/leads/history?tab=deleted'),
           ),
-        if (perms.scope.isSuperAdmin)
+        if (perms.scope.isSuperAdmin) ...[
+          Tooltip(
+            message: _conversionDays != null
+                ? 'Long Follow-up conversion limit: $_conversionDays day(s)'
+                : 'Configure Long Follow-up conversion days',
+            child: CrmHeaderButton(
+              label: _conversionDays == null ? 'Conversion Setup' : 'Conversion Setup: ${_conversionDays}d',
+              icon: Icons.schedule_rounded,
+              onPressed: () async {
+                if (await showCrmConversionSetupSheet(context) && mounted) {
+                  _loadCrmSettings();
+                }
+              },
+            ),
+          ),
           Tooltip(
             message: 'CRM Inactivity rule: inactive when there are ${leadInactivityRuleText(days)}',
             child: CrmHeaderButton(
@@ -783,6 +956,7 @@ flexibleSpace: const AppBarSkyline(),
               },
             ),
           ),
+        ],
         if (perms.canImport)
           CrmHeaderButton(
             label: 'Import',
@@ -816,7 +990,7 @@ flexibleSpace: const AppBarSkyline(),
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
           child: _LeadSearchField(
             key: ValueKey('lead-search-$_searchEpoch'),
-            initial: _searchEpoch == 0 ? _initialSearch : '',
+            initial: _initialSearch,
             hint: 'Search by name, mobile, email, ID, district…',
             onChanged: (v) => _setFilter(() => _f.query = v),
           ),
@@ -1018,7 +1192,7 @@ flexibleSpace: const AppBarSkyline(),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 40),
         children: [
-          _viewBar(perms),
+          _viewBar(),
           _headerActions(perms, rows),
           _filters(stats),
           Padding(
@@ -1110,6 +1284,7 @@ flexibleSpace: const AppBarSkyline(),
     final blocked = LeadPerms.convertBlockLabel(lead);
     final items = <PopupMenuEntry<String>>[
       if (perms.canUpdate) PopupMenuItem(value: 'edit', child: Text(table ? 'Edit Lead' : 'Edit')),
+      if (perms.canUpdate) const PopupMenuItem(value: 'stage', child: Text('Update Stage')),
       if (table && perms.canUpdate && !lead.isActive) const PopupMenuItem(value: 'active', child: Text('Mark Active')),
       if (perms.canConvertFromList)
         table
@@ -1134,6 +1309,8 @@ flexibleSpace: const AppBarSkyline(),
             // The web hands the list record to the edit page (state.lead).
             final saved = await context.push<bool>('/staff/leads/${lead.id}/edit', extra: lead);
             if (saved == true) _load();
+          case 'stage':
+            await _openStageModal(lead, performedBy: perms.scope.name);
           case 'active':
             await _activate(lead, confirm: true);
           case 'convert':

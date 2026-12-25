@@ -20,6 +20,28 @@ int? _days(Object? v) {
 /// Lead rule days from GET /settings/crm (leadActivityInactivityDays).
 int? leadInactivityDays(Json settings) => _days(settings['leadActivityInactivityDays']);
 
+/// Long Follow-up conversion window days (longFollowUpConversionDays).
+int? leadConversionDays(Json settings) => _days(settings['longFollowUpConversionDays']);
+
+/// Long Follow-up cutoff time in 24h HH:mm (longFollowUpConversionTime).
+String leadConversionTime(Json settings) {
+  final raw = '${settings['longFollowUpConversionTime'] ?? ''}'.trim();
+  return RegExp(r'^\d{1,2}:\d{2}$').hasMatch(raw) ? raw : '00:00';
+}
+
+/// Opens the Web's "Long Follow-up Conversion Setup" sheet (`PUT /settings/crm`).
+Future<bool> showCrmConversionSetupSheet(BuildContext context) async {
+  final res = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: context.panel.bgCard,
+    builder: (_) => const _ConversionSetupSheet(),
+  );
+  return res == true;
+}
+
 String _plural(int n) => n == 1 ? '' : 's';
 
 String _part(Json o) =>
@@ -327,6 +349,199 @@ class _InactivitySheetState extends State<_InactivitySheet> {
           MiniTag(tag, color: tagOn ? c.info : c.textMuted),
         ],
       ),
+    );
+  }
+}
+
+class _ConversionSetupSheet extends StatefulWidget {
+  const _ConversionSetupSheet();
+
+  @override
+  State<_ConversionSetupSheet> createState() => _ConversionSetupSheetState();
+}
+
+class _ConversionSetupSheetState extends State<_ConversionSetupSheet> {
+  final _daysCtrl = TextEditingController(text: '5');
+  final _formKey = GlobalKey<FormState>();
+  TimeOfDay _time = const TimeOfDay(hour: 0, minute: 0);
+  Object? _error;
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _daysCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final s = await CrmCoreRepository.of(context).crmSettings();
+      if (!mounted) return;
+      final days = leadConversionDays(s);
+      final rawTime = leadConversionTime(s);
+      final parts = rawTime.split(':');
+      final hh = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 0).clamp(0, 23) : 0;
+      final mm = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0).clamp(0, 59) : 0;
+      final hasSaved = (days ?? 0) > 0 || rawTime != '00:00';
+      setState(() {
+        _daysCtrl.text = hasSaved ? '${days ?? 0}' : '5';
+        _time = TimeOfDay(hour: hh, minute: mm);
+        _error = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  String _format12h(TimeOfDay t) {
+    final period = t.period == DayPeriod.am ? 'AM' : 'PM';
+    final h = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    return '${'$h'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')} $period';
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(context: context, initialTime: _time);
+    if (picked != null && mounted) setState(() => _time = picked);
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final parsed = int.tryParse(_daysCtrl.text.trim()) ?? 0;
+    final daysVal = parsed > 0 ? parsed.clamp(0, 365) : 0;
+    final timeVal = '${'${_time.hour}'.padLeft(2, '0')}:${'${_time.minute}'.padLeft(2, '0')}';
+    final totalMins = daysVal * 1440 + _time.hour * 60 + _time.minute;
+    setState(() => _saving = true);
+    try {
+      await CrmCoreRepository.of(context).updateCrmSettings({
+        'longFollowUpConversionDays': daysVal,
+        'longFollowUpConversionTime': timeVal,
+      });
+      if (!mounted) return;
+      showSnack(
+        context,
+        totalMins > 0
+            ? 'Lead conversion window set to $daysVal day(s) at ${_format12h(_time)}.'
+            : 'Lead conversion escalation turned off.',
+      );
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) showErrorSnack(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    final daysNum = int.tryParse(_daysCtrl.text.trim()) ?? 0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: _loading
+          ? const SizedBox(height: 160, child: LoadingView())
+          : _error != null
+              ? MessageView.error(_error!, onRetry: _load)
+              : Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Long Follow-up Conversion Setup',
+                        style: AppFonts.panel(size: 16.5, weight: FontWeight.w700, color: c.textPrimary),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Set how many days and the cutoff time (AM/PM) an employee has to convert a lead in Long Follow-up status before escalating to their higher authority. Set 0 days and 12:00 AM to disable.',
+                        style: AppFonts.panel(size: 12.5, height: 1.4, color: c.textMuted),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _daysCtrl,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+                              onChanged: (_) => setState(() {}),
+                              validator: (v) {
+                                final t = (v ?? '').trim();
+                                final n = int.tryParse(t);
+                                if (t.isEmpty || n == null || n < 0 || n > 365) return '0 - 365 days';
+                                return null;
+                              },
+                              decoration: const InputDecoration(
+                                labelText: 'Conversion Window',
+                                hintText: '5',
+                                suffixText: 'Days',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: InkWell(
+                              onTap: _saving ? null : _pickTime,
+                              borderRadius: BorderRadius.circular(10),
+                              child: InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: 'Time (AM / PM)',
+                                  prefixIcon: Icon(Icons.access_time_rounded, size: 18),
+                                  isDense: true,
+                                ),
+                                child: Text(_format12h(_time), style: AppFonts.panel(size: 13.5, color: c.textPrimary)),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Conversion Deadline: $daysNum day(s) at ${_format12h(_time)}',
+                        style: AppFonts.panel(size: 12, weight: FontWeight.w600, color: c.textSecondary),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+                              child: const Text('Cancel'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: _saving ? null : _save,
+                              style: FilledButton.styleFrom(backgroundColor: c.action, foregroundColor: Colors.white),
+                              child: _saving
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Text('Save Setup'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
     );
   }
 }

@@ -223,10 +223,10 @@ class StatGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final cols = constraints.maxWidth > 640 ? 4 : 2;
-        final width = (constraints.maxWidth - (cols - 1) * 10) / cols;
+        final width = (constraints.maxWidth - (cols - 1) * 8) / cols;
         return Wrap(
-          spacing: 10,
-          runSpacing: 10,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             for (final (i, s) in items.indexed)
               SizedBox(
@@ -249,7 +249,7 @@ class _StatTile extends StatelessWidget {
     final c = context.panel;
     return PanelCard(
       onTap: item.onTap,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -260,27 +260,27 @@ class _StatTile extends StatelessWidget {
                   item.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppFonts.panel(size: 12, weight: FontWeight.w600, color: c.textMuted),
+                  style: AppFonts.panel(size: 11.5, weight: FontWeight.w600, color: c.textMuted),
                 ),
               ),
               Container(
-                width: 28,
-                height: 28,
+                width: 24,
+                height: 24,
                 decoration: BoxDecoration(
                   color: item.color.withValues(alpha: c.isDark ? 0.18 : 0.1),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(7),
                 ),
-                child: Icon(item.icon, size: 16, color: item.color),
+                child: Icon(item.icon, size: 14, color: item.color),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
               item.value,
-              style: AppFonts.panel(size: 19, weight: FontWeight.w800, color: c.textPrimary, height: 1.1),
+              style: AppFonts.panel(size: 17, weight: FontWeight.w800, color: c.textPrimary, height: 1.1),
             ),
           ),
           if (item.caption != null) ...[
@@ -866,15 +866,15 @@ class _PagedCardListState<T> extends State<PagedCardList<T>> {
       onRefresh: widget.onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 96),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 84),
         children: [
-          for (final w in widget.header) ...[w, const SizedBox(height: 10)],
+          for (final w in widget.header) ...[w, const SizedBox(height: 8)],
           if (widget.loading) const LinearProgressIndicator(minHeight: 2),
           if (total == 0)
             Padding(padding: const EdgeInsets.only(top: 24), child: widget.empty)
           else ...[
             for (var i = start; i < end; i++) ...[
-              if (i > start) const SizedBox(height: 8),
+              if (i > start) const SizedBox(height: 6),
               widget.itemBuilder(context, widget.items[i]),
             ],
             const SizedBox(height: 6),
@@ -942,14 +942,14 @@ class CardField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: AppFonts.panel(size: 10.5, weight: FontWeight.w600, color: c.textSubtle)),
+        Text(label, style: AppFonts.panel(size: 10, weight: FontWeight.w600, color: c.textSubtle)),
         const SizedBox(height: 1),
         Text(
           value,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: AppFonts.panel(
-            size: 13,
+            size: 12.5,
             weight: bold ? FontWeight.w700 : FontWeight.w500,
             color: valueColor ?? c.textPrimary,
           ),
@@ -968,10 +968,10 @@ class CardFieldGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, cons) {
-        final w = (cons.maxWidth - 12) / 2;
+        final w = (cons.maxWidth - 10) / 2;
         return Wrap(
-          spacing: 12,
-          runSpacing: 8,
+          spacing: 10,
+          runSpacing: 5,
           children: [for (final ch in children) SizedBox(width: w, child: ch)],
         );
       },

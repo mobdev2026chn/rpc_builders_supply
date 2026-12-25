@@ -877,3 +877,348 @@ class _FilterConditionsSheetState extends State<FilterConditionsSheet> {
     );
   }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Event Template (HrSettings.jsx — /hr/calendar/events)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// The Add / Edit Event Template modal. Pops a [SettingsSaveResult] once saved.
+class EventTemplateForm extends StatefulWidget {
+  const EventTemplateForm({super.key, required this.settings, this.editing});
+  final HrSettingsData settings;
+  final HrEvent? editing;
+
+  @override
+  State<EventTemplateForm> createState() => _EventTemplateFormState();
+}
+
+class _EventTemplateFormState extends State<EventTemplateForm> {
+  final _form = GlobalKey<FormState>();
+  late final TextEditingController _title;
+  late final TextEditingController _description;
+  late String _eventType;
+  late String _status;
+  late String _branchId;
+  DateTime? _start;
+  DateTime? _end;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.editing;
+    final today = dayOnly(DateTime.now());
+    _title = TextEditingController(text: e?.title ?? '');
+    _description = TextEditingController(text: e?.description ?? '');
+    _eventType = e == null || e.eventType.isEmpty ? 'Company Event' : e.eventType;
+    _status = e == null || e.status.isEmpty ? 'Active' : e.status;
+    _branchId = e?.branchId ?? '';
+    _start = e?.startDay ?? today;
+    _end = e?.endDay ?? _start;
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDay({required bool isStart}) async {
+    final current = isStart ? _start : (_end ?? _start);
+    final first = isStart ? DateTime(2020) : (_start ?? DateTime(2020));
+    final initial = current != null && !current.isBefore(first) ? current : first;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: first,
+      lastDate: DateTime(2035, 12, 31),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (isStart) {
+        _start = dayOnly(picked);
+        if (_end == null || _end!.isBefore(_start!)) _end = _start;
+      } else {
+        _end = dayOnly(picked);
+        _start ??= _end;
+      }
+    });
+  }
+
+  List<(String, String)> get _branchOptions {
+    final out = <(String, String)>[('', 'All Branches')];
+    for (final b in widget.settings.branches) {
+      final id = b.branchId.isNotEmpty ? b.branchId : jsText(b.raw['id']);
+      if (id.isNotEmpty && !out.any((o) => o.$1 == id)) {
+        out.add((id, b.branchName.isNotEmpty ? b.branchName : id));
+      }
+    }
+    if (_branchId.isNotEmpty && !out.any((o) => o.$1 == _branchId)) {
+      out.add((_branchId, widget.editing?.branchName ?? _branchId));
+    }
+    return out;
+  }
+
+  Future<void> _save() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _error = null);
+    if (!_form.currentState!.validate()) return;
+    final branchObj = _branchId.isEmpty ? null : widget.settings.branchFor(_branchId);
+    final body = eventPayload(
+      title: _title.text,
+      eventType: _eventType,
+      start: _start,
+      end: _end,
+      branchId: _branchId,
+      branch: branchObj,
+      status: _status,
+      description: _description.text,
+    );
+    setState(() => _saving = true);
+    try {
+      final repo = HrRepository.of(context);
+      final editing = widget.editing;
+      final res = editing == null ? await repo.createHrEvent(body) : await repo.updateHrEvent(editing.key, body);
+      if (!mounted) return;
+      final verb = editing == null ? 'created' : 'updated';
+      Navigator.of(context).pop(SettingsSaveResult('Event "${body['title']}" $verb and synced with HR Calendar.', res));
+    } catch (e) {
+      if (mounted) setState(() => _error = _errorMessage(e, 'Failed to save event template.'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    final types = [...hrEventTypes, if (!hrEventTypes.contains(_eventType)) _eventType];
+    final branchOptions = _branchOptions;
+    Widget dateBox(String hint, DateTime? value, VoidCallback? onTap) => InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: InputDecorator(
+        isEmpty: value == null,
+        decoration: InputDecoration(hintText: hint, prefixIcon: const Icon(Icons.event_outlined, size: 20)),
+        child: Text(value == null ? '' : _dmyDash.format(value), style: AppFonts.panel(size: 14.5, color: c.textPrimary)),
+      ),
+    );
+
+    return Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsTextField(
+            controller: _title,
+            label: 'Event Title',
+            hint: 'e.g. Annual Townhall / Safety Training',
+            requiredMessage: 'Enter event title',
+            textCapitalization: TextCapitalization.sentences,
+          ),
+          const SizedBox(height: 12),
+          FieldPair(
+            PanelDropdown<String>(
+              label: 'Event Type',
+              value: _eventType,
+              items: types,
+              required: true,
+              requiredMessage: 'Select event type',
+              onChanged: (v) => setState(() => _eventType = v ?? 'Company Event'),
+            ),
+            PanelDropdown<String>(
+              label: 'Status',
+              value: _status,
+              items: hrSettingStatuses,
+              required: true,
+              requiredMessage: 'Select status',
+              onChanged: (v) => setState(() => _status = v ?? 'Active'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          FormField<DateTime>(
+            key: ValueKey('event-dates-$_start-$_end'),
+            initialValue: _start,
+            validator: (_) => _start == null ? 'Select event date(s)' : null,
+            builder: (state) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Event Date(s) *', style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.textSecondary)),
+                const SizedBox(height: 6),
+                FieldPair(
+                  dateBox('Start date', _start, _saving ? null : () => _pickDay(isStart: true)),
+                  dateBox('End date', _end, _saving ? null : () => _pickDay(isStart: false)),
+                ),
+                if (state.hasError)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 12),
+                    child: Text(state.errorText!, style: AppFonts.panel(size: 12, color: c.danger)),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          PanelDropdown<String>(
+            label: 'Branch',
+            value: _branchId,
+            items: [for (final o in branchOptions) o.$1],
+            itemLabel: (v) => branchOptions.firstWhere((o) => o.$1 == v, orElse: () => (v, 'All Branches')).$2,
+            onChanged: (v) => setState(() => _branchId = v ?? ''),
+          ),
+          const SizedBox(height: 12),
+          SettingsTextField(
+            controller: _description,
+            label: 'Description',
+            hint: 'Optional event details shown on HR Calendar...',
+            maxLines: 3,
+          ),
+          if (_error != null) ...[const SizedBox(height: 14), _SheetNotice(_error!)],
+          const SizedBox(height: 16),
+          _SheetButtons(
+            label: widget.editing == null ? 'Create Event' : 'Update Event',
+            saving: _saving,
+            onSave: _save,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Incentive Settings (HrSettings.jsx — PUT /hr/salary/incentive-settings)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// The "Incentive Settings" modal. Pops the updated settings list on save.
+class IncentiveSettingsSheet extends StatefulWidget {
+  const IncentiveSettingsSheet({super.key, required this.initial});
+  final List<IncentiveSettingItem> initial;
+
+  @override
+  State<IncentiveSettingsSheet> createState() => _IncentiveSettingsSheetState();
+}
+
+class _IncentiveSettingsSheetState extends State<IncentiveSettingsSheet> {
+  final _form = GlobalKey<FormState>();
+  late final List<TextEditingController> _pctControllers = [
+    for (final s in widget.initial) TextEditingController(text: numText(s.percentage)),
+  ];
+  late final List<bool> _enabled = [for (final s in widget.initial) s.enabled];
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    for (final c in _pctControllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _error = null);
+    if (!_form.currentState!.validate()) return;
+
+    final next = <IncentiveSettingItem>[];
+    for (var i = 0; i < widget.initial.length; i++) {
+      final base = widget.initial[i];
+      final pct = num.tryParse(_pctControllers[i].text.trim()) ?? base.percentage;
+      next.add(base.copyWith(percentage: clampInput(pct, min: 0, max: 100), enabled: _enabled[i]));
+    }
+    if (!next.any((s) => s.enabled)) {
+      setState(() => _error = 'Please keep at least one incentive type enabled.');
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await HrRepository.of(context).updateIncentiveSettings({
+        'settings': [for (final s in next) s.toJson()],
+      });
+      if (!mounted) return;
+      Navigator.of(context).pop(next);
+    } catch (e) {
+      if (mounted) setState(() => _error = _errorMessage(e, 'Failed to save incentive settings.'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < widget.initial.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _settingRow(i, widget.initial[i]),
+          ],
+          if (_error != null) ...[const SizedBox(height: 14), _SheetNotice(_error!)],
+          const SizedBox(height: 16),
+          _SheetButtons(label: 'Save Settings', saving: _saving, onSave: _save),
+        ],
+      ),
+    );
+  }
+
+  Widget _settingRow(int index, IncentiveSettingItem item) {
+    final c = context.panel;
+    final schema = incentiveTypeFieldSchema(item.type);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: c.bgSubtle,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.borderCard),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(item.type, style: AppFonts.panel(size: 14, weight: FontWeight.w700, color: c.textPrimary)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Fields: ${schema.targetLabel} / ${schema.achievedLabel}',
+                      style: AppFonts.panel(size: 11.5, color: c.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Allow', style: AppFonts.panel(size: 11, color: c.textMuted)),
+                  Switch(
+                    value: _enabled[index],
+                    onChanged: _saving ? null : (v) => setState(() => _enabled[index] = v),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SettingsNumberField(
+            controller: _pctControllers[index],
+            label: 'Incentive %',
+            hint: '0 - 100',
+            requiredMessage: 'Enter %',
+            min: 0,
+            max: 100,
+            decimal: true,
+            suffixText: '%',
+          ),
+        ],
+      ),
+    );
+  }
+}

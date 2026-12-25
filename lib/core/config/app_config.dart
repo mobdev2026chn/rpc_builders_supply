@@ -2,22 +2,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Runtime configuration for the backend connection.
 ///
-/// Two hosted servers: production (the default) and dev.
+/// Two hosted servers: dev (the default) and production.
 ///
-///   flutter run                            → production, https://rpc.askeva.io/api
-///   flutter run --dart-define=ENV=dev      → dev, https://rcpdev.askeva.io/api
+///   flutter run                            → dev, https://rcpdev.askeva.io/api
+///   flutter run --dart-define=ENV=prod     → production, https://rpc.askeva.io/api
 ///
 /// The API base URL resolves in this order:
 ///   1. A value saved from the in-app "Server settings" sheet (long-press the
-///      logo on the sign-in screen), which has one-tap Production / Dev choices.
+///      logo on the sign-in screen), which has one-tap Production / Dev choices,
+///      when saved for the current build default.
 ///   2. `--dart-define=API_BASE_URL=https://your-host/api` at build time, for
 ///      any other backend (e.g. a local one from the emulator:
-///      http://10.0.2.2:5005/api).
-///   3. The server picked by `--dart-define=ENV=dev|prod` (production if unset).
+///      http://10.0.2.2:5006/api).
+///   3. The server picked by `--dart-define=ENV=dev|prod` (dev if unset).
 class AppConfig {
   AppConfig._();
 
   static const String _prefsKey = 'rpc_api_base_url';
+  static const String _defaultSyncedKey = 'rpc_api_base_default';
 
   static const String productionApiBaseUrl = 'https://rpc.askeva.io/api';
   static const String devApiBaseUrl = 'https://rcpdev.askeva.io/api';
@@ -26,10 +28,9 @@ class AppConfig {
   /// `dev` or `prod`, from `--dart-define=ENV=...`.
   static const String environment = String.fromEnvironment('ENV', defaultValue: 'dev');
 
-  // Temporary local override (revert to environment == 'dev' ? devApiBaseUrl : productionApiBaseUrl before release).
   static const String defaultApiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: localApiBaseUrl,
+    defaultValue: environment == 'dev' ? devApiBaseUrl : productionApiBaseUrl,
   );
 
   /// Short name of the server in use: Production, Dev, or its host.
@@ -51,10 +52,21 @@ class AppConfig {
   static String get serverOrigin => _apiBaseUrl.replaceFirst(RegExp(r'/api/?$'), '');
 
   static Future<void> load() async {
+    _apiBaseUrl = defaultApiBaseUrl;
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_prefsKey);
+    final syncedDefault = prefs.getString(_defaultSyncedKey);
     if (saved != null && saved.trim().isNotEmpty) {
+      if (syncedDefault != defaultApiBaseUrl) {
+        // Stale URL from a build with a different default (or before default
+        // tracking): migrate to the current default so it doesn't override.
+        await prefs.remove(_prefsKey);
+        await prefs.setString(_defaultSyncedKey, defaultApiBaseUrl);
+        return;
+      }
       _apiBaseUrl = normalize(saved);
+    } else if (syncedDefault != defaultApiBaseUrl) {
+      await prefs.setString(_defaultSyncedKey, defaultApiBaseUrl);
     }
   }
 
@@ -63,11 +75,13 @@ class AppConfig {
     final value = normalize(url);
     _apiBaseUrl = value;
     await prefs.setString(_prefsKey, value);
+    await prefs.setString(_defaultSyncedKey, defaultApiBaseUrl);
   }
 
   static Future<void> reset() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_prefsKey);
+    await prefs.setString(_defaultSyncedKey, defaultApiBaseUrl);
     _apiBaseUrl = defaultApiBaseUrl;
   }
 

@@ -14,6 +14,7 @@ import '../../widgets/staff_widgets.dart';
 import '../hr_models.dart';
 import '../hr_repository.dart';
 import 'employee_delete.dart';
+import 'employee_extras_sheets.dart';
 import 'employee_models.dart';
 import 'employee_widgets.dart';
 
@@ -39,6 +40,8 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
   List<Json> _allocations = const [];
   List<Json> _returns = const [];
   List<Json> _damages = const [];
+  List<Json> _salaryStructures = const [];
+  List<Json> _incentives = const [];
   Object? _error;
   bool _loading = true;
 
@@ -67,6 +70,8 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
         _quiet<List<Json>>(repo.assetAllocations(), const []),
         _quiet<List<Json>>(repo.assetReturns(), const []),
         _quiet<List<Json>>(repo.assetDamagesFines(), const []),
+        _quiet<List<Json>>(repo.salaryStructures(), const []),
+        _quiet<List<Json>>(repo.incentives(), const []),
       ]);
       if (!mounted) return;
       setState(() {
@@ -76,6 +81,8 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
         _allocations = results[3] as List<Json>;
         _returns = results[4] as List<Json>;
         _damages = results[5] as List<Json>;
+        _salaryStructures = results[6] as List<Json>;
+        _incentives = results[7] as List<Json>;
         _error = null;
         _loading = false;
       });
@@ -125,7 +132,10 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
       (Icons.account_balance_outlined, 'Bank Info'),
       (Icons.verified_user_outlined, 'ID & Documents'),
       (Icons.laptop_mac_outlined, 'Assets'),
+      (Icons.emoji_events_outlined, 'Salary & Incentives'),
     ];
+    final salaryStruct = resolveEmployeeSalaryStructure(e, _salaryStructures);
+    final incentiveTpl = resolveEmployeeIncentiveTemplate(e, salaryStructure: salaryStruct, incentives: _incentives);
     return RequireAccess(
       module: ModuleKeys.hr,
       title: 'Employee Details',
@@ -170,6 +180,13 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
               _tab([_BankTab(e: e)]),
               _tab([_DocumentsTab(e: e)]),
               _tab([_AssetsTab(clearance: AssetClearance(e.employeeId, _allocations, _returns, _damages))]),
+              _tab([
+                EmployeeSalaryIncentivesTab(
+                  employee: e,
+                  salaryStructure: salaryStruct,
+                  incentiveTemplate: incentiveTpl,
+                ),
+              ]),
             ],
           ),
         ),

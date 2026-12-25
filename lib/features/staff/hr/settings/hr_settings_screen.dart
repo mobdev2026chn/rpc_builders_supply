@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/json.dart';
 import '../../../../widgets/common.dart';
 import '../../../../widgets/motion.dart';
@@ -18,33 +19,51 @@ import '../hr_widgets.dart';
 import 'hr_settings_forms.dart';
 import 'hr_settings_models.dart';
 import 'hr_settings_widgets.dart';
+import 'payslip_template_tab.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // HR Settings (web: HrSettings.jsx at /admin/erp/hr/settings) — GET
-// /hr/settings. Active-template banner, the filter bar (search, From–To
-// dates, "Filter Data" conditions, Reset) and three tabs: Shift Templates
-// (apply / edit / delete), Branch Settings and Holiday Settings (add / edit
-// / delete in sheets). Export CSV / Excel of the open tab.
+// /hr/settings. Active-template banner, filter bar and six tabs matching Web:
+// Attendance Templates, Branch Settings, Holiday Settings, Event Templates,
+// Incentive Templates, Payslip Template. Export CSV / Excel of the open tab.
 // ═══════════════════════════════════════════════════════════════════════════
 
-const _description =
-    'Unified Shift Templates — configure Shift, Attendance, Leave, Permission, '
-    'Deductions & Holidays in one template and apply.';
-
 class HrSettingsScreen extends StatefulWidget {
-  const HrSettingsScreen({super.key});
+  const HrSettingsScreen({super.key, this.initialTab});
+
+  /// Matches Web `location.state?.tab` / `?tab=` (`templates`, `branches`,
+  /// `holidays`, `events`, `incentives`, `payslip`).
+  final String? initialTab;
 
   @override
   State<HrSettingsScreen> createState() => _HrSettingsScreenState();
 }
 
+int _initialTabIndex(String? tab) => switch (tab?.trim().toLowerCase()) {
+  'branches' => 1,
+  'holidays' => 2,
+  'events' => 3,
+  'incentives' => 4,
+  'payslip' => 5,
+  _ => 0,
+};
+
 class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this)..addListener(_onTab);
+  late final TabController _tabs = TabController(
+    length: 6,
+    initialIndex: _initialTabIndex(widget.initialTab),
+    vsync: this,
+  )..addListener(_onTab);
   HrSettingsData? _data;
+  List<HrEvent> _events = const [];
+  List<HrIncentive> _incentives = const [];
+  List<IncentiveSettingItem> _incentiveSettings = defaultIncentiveSettings;
   Object? _error;
   bool _fetching = false;
+  bool _eventsLoading = false;
+  bool _incentivesLoading = false;
 
-  // FilterDataBar state, shared by the three tabs.
+  // FilterDataBar state, shared across the list tabs.
   String _search = '';
   DateTimeRange? _range;
   List<SettingsCondition> _conditions = const [];
@@ -66,14 +85,29 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
     if (!_tabs.indexIsChanging && mounted) setState(() {});
   }
 
-  /// `useGetHrSettingsQuery()` + `hydrateHrSettingsFromApi`.
+  /// `useGetHrSettingsQuery()` + `hydrateHrSettingsFromApi` + Events + Incentives.
   Future<void> _load() async {
-    setState(() => _fetching = true);
+    setState(() {
+      _fetching = true;
+      _eventsLoading = true;
+      _incentivesLoading = true;
+    });
+    final repo = HrRepository.of(context);
+    final eventsFuture = repo.hrEvents().then((l) => l.map(HrEvent.new).toList()).catchError((_) => _events);
+    final incentivesFuture =
+        repo.incentives().then((l) => l.map(HrIncentive.new).toList()).catchError((_) => _incentives);
+    final incSettingsFuture =
+        repo.incentiveSettings().then(normalizeIncentiveSettings).catchError((_) => _incentiveSettings);
+
     try {
-      final json = await HrRepository.of(context).hrSettings();
+      final json = await repo.hrSettings();
+      final aux = await Future.wait([eventsFuture, incentivesFuture, incSettingsFuture]);
       if (!mounted) return;
       setState(() {
         _data = HrSettingsData.from(json, _data);
+        _events = aux[0] as List<HrEvent>;
+        _incentives = aux[1] as List<HrIncentive>;
+        _incentiveSettings = aux[2] as List<IncentiveSettingItem>;
         _error = null;
       });
     } catch (e) {
@@ -84,7 +118,43 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
         showErrorSnack(context, e);
       }
     } finally {
-      if (mounted) setState(() => _fetching = false);
+      if (mounted) {
+        setState(() {
+          _fetching = false;
+          _eventsLoading = false;
+          _incentivesLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadEvents() async {
+    setState(() => _eventsLoading = true);
+    try {
+      final list = await HrRepository.of(context).hrEvents();
+      if (mounted) setState(() => _events = list.map(HrEvent.new).toList());
+    } catch (e) {
+      if (mounted) showWebError(context, e, 'Failed to load events.');
+    } finally {
+      if (mounted) setState(() => _eventsLoading = false);
+    }
+  }
+
+  Future<void> _loadIncentives() async {
+    setState(() => _incentivesLoading = true);
+    try {
+      final repo = HrRepository.of(context);
+      final list = await repo.incentives();
+      final settings = await repo.incentiveSettings().then(normalizeIncentiveSettings).catchError((_) => _incentiveSettings);
+      if (!mounted) return;
+      setState(() {
+        _incentives = list.map(HrIncentive.new).toList();
+        _incentiveSettings = settings;
+      });
+    } catch (e) {
+      if (mounted) showWebError(context, e, 'Failed to load incentives.');
+    } finally {
+      if (mounted) setState(() => _incentivesLoading = false);
     }
   }
 
@@ -208,6 +278,90 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
     }
   }
 
+  // ─── Event Templates ────────────────────────────────────────────────────────
+
+  Future<void> _openEvent([HrEvent? e]) async {
+    final data = _data;
+    if (data == null) return;
+    final result = await showPanelSheet<SettingsSaveResult>(
+      context,
+      title: e == null ? 'Add Event Template' : 'Edit Event Template — ${e.title}',
+      builder: (_) => EventTemplateForm(settings: data, editing: e),
+    );
+    if (result == null || !mounted) return;
+    showSnack(context, result.message);
+    _loadEvents();
+  }
+
+  Future<void> _deleteEvent(HrEvent e) async {
+    final ok = await confirmAction(
+      context,
+      title: 'Delete Event Template',
+      message: 'Delete "${e.title}"?',
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await HrRepository.of(context).deleteHrEvent(e.key);
+      if (!mounted) return;
+      showSnack(context, 'Deleted "${e.title}".');
+      _loadEvents();
+    } catch (err) {
+      if (mounted) showWebError(context, err, 'Failed to delete event.');
+    }
+  }
+
+  // ─── Incentive Templates & Settings ─────────────────────────────────────────
+
+  Future<void> _openIncentive([HrIncentive? inc]) async {
+    final saved = inc == null
+        ? await context.push<bool>('/staff/hr/settings/incentives/new')
+        : await context.push<bool>('/staff/hr/settings/incentives/${Uri.encodeComponent(inc.routeKey)}/edit');
+    if (saved == true && mounted) _loadIncentives();
+  }
+
+  Future<void> _calculateIncentive(HrIncentive inc) async {
+    try {
+      await HrRepository.of(context).calculateIncentiveAchievements(inc.key);
+      if (!mounted) return;
+      showSnack(context, 'Calculated achievements for ${inc.incentiveId}.');
+      _loadIncentives();
+    } catch (err) {
+      if (mounted) showWebError(context, err, 'Calculation failed.');
+    }
+  }
+
+  Future<void> _deleteIncentive(HrIncentive inc) async {
+    final ok = await confirmAction(
+      context,
+      title: 'Delete Incentive Template',
+      message: 'Delete ${inc.incentiveId}?',
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await HrRepository.of(context).deleteIncentive(inc.key);
+      if (!mounted) return;
+      showSnack(context, 'Incentive deleted.');
+      _loadIncentives();
+    } catch (err) {
+      if (mounted) showWebError(context, err, 'Delete failed.');
+    }
+  }
+
+  Future<void> _openIncentiveSettings() async {
+    final saved = await showPanelSheet<List<IncentiveSettingItem>>(
+      context,
+      title: 'Incentive Settings',
+      builder: (_) => IncentiveSettingsSheet(initial: _incentiveSettings),
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _incentiveSettings = saved);
+    showSnack(context, 'Incentive settings saved.');
+  }
+
   // ─── Filters ────────────────────────────────────────────────────────────────
 
   List<ShiftTemplate> get _templates =>
@@ -217,6 +371,12 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
       filterBranches(_data?.branches ?? const [], search: _search, range: _range, conditions: _conditions);
 
   List<HrHoliday> get _holidays => filterHolidays(_data?.holidays ?? const [], search: _search, range: _range);
+
+  List<HrEvent> get _filteredEvents =>
+      filterEvents(_events, search: _search, range: _range, conditions: _conditions);
+
+  List<HrIncentive> get _filteredIncentives =>
+      filterIncentives(_incentives, search: _search, range: _range, conditions: _conditions);
 
   void _reset() => setState(() {
     _search = '';
@@ -241,6 +401,45 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
     final format = csv ? 'CSV' : 'EXCEL';
     final active = _data?.activeTemplateId ?? '';
     switch (_tabs.index) {
+      case 4:
+        final rows = _filteredIncentives;
+        final saved = await saveTableExport<HrIncentive>(
+          csv: csv,
+          fileBase: 'hr-incentive-templates',
+          columns: [
+            ('Incentive ID', (r) => r.incentiveId),
+            ('Template / Employee', (r) => r.displayTitle),
+            ('Month', (r) => r.incentiveMonth),
+            ('Incentive Type', (r) => jsText(r.raw['incentiveType'])),
+            ('Target Value', (r) => jsText(r.targetValue)),
+            ('Incentive Amount', (r) => jsText(r.incentiveAmount)),
+            ('Accounts Status', (r) => r.verificationStatus),
+          ],
+          rows: rows,
+        );
+        if (saved && mounted) {
+          showSnack(context, 'Exported ${rows.length} incentive(s) as $format.');
+        }
+      case 3:
+        final rows = _filteredEvents;
+        final saved = await saveTableExport<HrEvent>(
+          csv: csv,
+          fileBase: 'hr-event-templates',
+          columns: [
+            ('Event ID', (e) => e.eventId),
+            ('Event Title', (e) => e.title),
+            ('Type', (e) => e.eventType),
+            ('Start Date', (e) => e.eventDate),
+            ('End Date', (e) => e.eventEndDate.isEmpty ? e.eventDate : e.eventEndDate),
+            ('Branch', (e) => e.branchName),
+            ('Status', (e) => e.status),
+            ('Description', (e) => e.description),
+          ],
+          rows: rows,
+        );
+        if (saved && mounted) {
+          showSnack(context, 'Exported ${rows.length} event(s) as $format.');
+        }
       case 2:
         final rows = _holidays;
         final saved = await saveTableExport<HrHoliday>(
@@ -320,11 +519,13 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
   // ─── Build ──────────────────────────────────────────────────────────────────
 
   Widget? _fab(bool canCreate) {
-    if (!canCreate || _data == null) return null;
+    if (!canCreate || _data == null || _tabs.index == 5) return null;
     final (label, onTap) = switch (_tabs.index) {
       1 => ('Add Branch', () => _openBranch()),
       2 => ('Add Holiday', () => _openHoliday()),
-      _ => ('Create Shift Template', () => _openTemplate()),
+      3 => ('Add Event Template', () => _openEvent()),
+      4 => ('Add Incentive Template', () => _openIncentive()),
+      _ => ('Create Attendance Template', () => _openTemplate()),
     };
     return FloatingActionButton.extended(
       backgroundColor: context.panel.action,
@@ -350,7 +551,15 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
         appBar: AppBar(
           title: const LiveTitle(Text('HR Settings')),
           flexibleSpace: const AppBarSkyline(),
-          actions: [ExportMenuButton(onExport: _export, enabled: data != null)],
+          actions: [
+            if (_tabs.index == 4 && data != null)
+              IconButton(
+                tooltip: 'Incentive Settings',
+                onPressed: _openIncentiveSettings,
+                icon: const Icon(Icons.tune_rounded),
+              ),
+            ExportMenuButton(onExport: _export, enabled: data != null && _tabs.index != 5),
+          ],
           bottom: TabBar(
             controller: _tabs,
             isScrollable: true,
@@ -359,7 +568,7 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
               Tab(
                 icon: const Icon(Icons.schedule_rounded, size: 18),
                 iconMargin: const EdgeInsets.only(bottom: 2),
-                text: 'Shift Templates (${data?.templates.length ?? 0})',
+                text: 'Attendance Templates (${data?.templates.length ?? 0})',
               ),
               Tab(
                 icon: const Icon(Icons.place_outlined, size: 18),
@@ -370,6 +579,21 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
                 icon: const Icon(Icons.calendar_month_outlined, size: 18),
                 iconMargin: const EdgeInsets.only(bottom: 2),
                 text: 'Holiday Settings (${data?.holidays.length ?? 0})',
+              ),
+              Tab(
+                icon: const Icon(Icons.star_outline_rounded, size: 18),
+                iconMargin: const EdgeInsets.only(bottom: 2),
+                text: 'Event Templates (${_events.length})',
+              ),
+              Tab(
+                icon: const Icon(Icons.emoji_events_outlined, size: 18),
+                iconMargin: const EdgeInsets.only(bottom: 2),
+                text: 'Incentive Templates (${_incentives.length})',
+              ),
+              const Tab(
+                icon: Icon(Icons.picture_as_pdf_outlined, size: 18),
+                iconMargin: EdgeInsets.only(bottom: 2),
+                text: 'Payslip Template',
               ),
             ],
           ),
@@ -385,7 +609,7 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
                     loading: _fetching,
                     onRefresh: _load,
                     header: _header(data),
-                    empty: const TableEmpty(icon: Icons.schedule_rounded, title: 'No shift templates configured'),
+                    empty: const TableEmpty(icon: Icons.schedule_rounded, title: 'No attendance templates configured'),
                     itemBuilder: (context, t) => _TemplateCard(
                       template: t,
                       applied: t.isApplied(data.activeTemplateId),
@@ -418,19 +642,70 @@ class _HrSettingsScreenState extends State<HrSettingsScreen> with SingleTickerPr
                       onDelete: canDelete ? () => _deleteHoliday(h) : null,
                     ),
                   ),
+                  PagedCardList<HrEvent>(
+                    items: _filteredEvents,
+                    loading: _eventsLoading,
+                    onRefresh: _loadEvents,
+                    header: _header(data),
+                    empty: const TableEmpty(icon: Icons.star_outline_rounded, title: 'No event templates configured'),
+                    itemBuilder: (context, ev) => _EventCard(
+                      event: ev,
+                      onEdit: canUpdate ? () => _openEvent(ev) : null,
+                      onDelete: canDelete ? () => _deleteEvent(ev) : null,
+                    ),
+                  ),
+                  PagedCardList<HrIncentive>(
+                    items: _filteredIncentives,
+                    loading: _incentivesLoading,
+                    onRefresh: _loadIncentives,
+                    header: [
+                      ..._header(data),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: _openIncentiveSettings,
+                          icon: const Icon(Icons.settings_outlined, size: 17),
+                          label: const Text('Incentive Settings'),
+                        ),
+                      ),
+                    ],
+                    empty: const TableEmpty(icon: Icons.emoji_events_outlined, title: 'No incentives configured'),
+                    itemBuilder: (context, inc) => _IncentiveCard(
+                      incentive: inc,
+                      onCalculate: canUpdate ? () => _calculateIncentive(inc) : null,
+                      onEdit: canUpdate ? () => _openIncentive(inc) : null,
+                      onDelete: canDelete ? () => _deleteIncentive(inc) : null,
+                    ),
+                  ),
+                  PayslipTemplateTab(
+                    initial: data.payslipTemplate,
+                    canUpdate: canUpdate,
+                    refreshing: _fetching,
+                    onRefresh: _load,
+                    onSaved: (cfg) => setState(() {
+                      _data = HrSettingsData(
+                        templates: data.templates,
+                        branches: data.branches,
+                        holidays: data.holidays,
+                        activeTemplateId: data.activeTemplateId,
+                        holidayTypes: data.holidayTypes,
+                        calculationMethods: data.calculationMethods,
+                        missingPunchRules: data.missingPunchRules,
+                        payslipTemplate: cfg,
+                      );
+                    }),
+                  ),
                 ],
               ),
       ),
     );
   }
 
-  /// The page description, the applied-template banner and the filter bar
+  /// The applied-template banner and the filter bar
   /// (above the tabs on the web).
   List<Widget> _header(HrSettingsData data) {
-    final c = context.panel;
     final active = data.activeTemplate;
     return [
-      Text(_description, style: AppFonts.panel(size: 12.5, height: 1.4, color: c.textMuted)),
       if (active != null) _ActiveTemplateBanner(template: active, holidays: data.commonHolidayCount),
       _FilterBar(
         key: ValueKey('filters-$_filterGeneration'),
@@ -461,10 +736,10 @@ class _ActiveTemplateBanner extends StatelessWidget {
     final c = context.panel;
     final t = template;
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
       decoration: BoxDecoration(
         color: c.success.withValues(alpha: c.isDark ? 0.14 : 0.07),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: c.success.withValues(alpha: 0.35)),
       ),
       child: Row(
@@ -478,15 +753,15 @@ class _ActiveTemplateBanner extends StatelessWidget {
               children: [
                 Text(
                   'Applied Template: ${t.templateName}',
-                  style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
+                  style: AppFonts.panel(size: 13, weight: FontWeight.w700, color: c.textPrimary),
                 ),
-                const SizedBox(height: 6),
-                Pill('${t.shiftName} (${t.startTime} – ${t.endTime})', color: tagBlue),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
+                Pill('${t.shiftName} (${t.startTime} – ${t.endTime})', color: tagBlue, dense: true),
+                const SizedBox(height: 4),
                 Text(
                   '${t.leavePolicies.length} Leave Rules · Max ${t.maxHoursPerMonth}h/mo Permission · '
                   '${t.fineSlabs.length} Fine Slabs · $holidays Common Holidays',
-                  style: AppFonts.panel(size: 12.5, height: 1.4, color: c.textMuted),
+                  style: AppFonts.panel(size: 11.5, height: 1.35, color: c.textMuted),
                 ),
               ],
             ),
@@ -537,7 +812,7 @@ class _FilterBarState extends State<_FilterBar> {
     final c = context.panel;
     final hasConditions = widget.conditionCount > 0;
     return PanelCard(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -550,12 +825,12 @@ class _FilterBarState extends State<_FilterBar> {
               decoration: InputDecoration(
                 isDense: true,
                 hintText: 'Search shift template name, shift code...',
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                prefixIcon: const Icon(Icons.search_rounded, size: 19),
                 suffixIcon: value.text.isEmpty
                     ? null
                     : IconButton(
                         tooltip: 'Clear',
-                        icon: const Icon(Icons.close_rounded, size: 18),
+                        icon: const Icon(Icons.close_rounded, size: 17),
                         onPressed: () {
                           _controller.clear();
                           widget.onSearch('');
@@ -564,7 +839,7 @@ class _FilterBarState extends State<_FilterBar> {
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -626,14 +901,13 @@ class _Cell extends StatelessWidget {
       children: [
         Text(
           label,
-          style: AppFonts.panel(size: 10.5, weight: FontWeight.w600, color: c.textSubtle),
+          style: AppFonts.panel(size: 10, weight: FontWeight.w600, color: c.textSubtle),
         ),
-        const SizedBox(height: 1),
         Text(
           value,
-          style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.textPrimary),
+          style: AppFonts.panel(size: 12, weight: FontWeight.w600, color: c.textPrimary),
         ),
-        if (sub != null) Text(sub!, style: AppFonts.panel(size: 11, color: c.textMuted)),
+        if (sub != null) Text(sub!, style: AppFonts.panel(size: 10.5, color: c.textMuted)),
       ],
     );
   }
@@ -655,14 +929,18 @@ class _RowActions extends StatelessWidget {
           IconButton(
             tooltip: 'Edit',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.edit_outlined, size: 19),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: const Icon(Icons.edit_outlined, size: 17),
             onPressed: onEdit,
           ),
         if (onDelete != null)
           IconButton(
             tooltip: 'Delete',
             visualDensity: VisualDensity.compact,
-            icon: Icon(Icons.delete_outline_rounded, size: 19, color: c.danger),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: Icon(Icons.delete_outline_rounded, size: 17, color: c.danger),
             onPressed: onDelete,
           ),
       ],
@@ -689,17 +967,24 @@ class _TemplateCard extends StatelessWidget {
           Row(
             children: [
               SettingsIdText(t.templateId),
-              const Spacer(),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${t.shiftName} (${t.shiftCode})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFonts.panel(size: 11.5, color: c.textMuted),
+                ),
+              ),
               if (applied) const Pill('Applied', color: tagGreen, dense: true),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           Text(
             t.templateName,
-            style: AppFonts.panel(size: 14.5, weight: FontWeight.w700, color: c.textPrimary),
+            style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
           ),
-          Text('${t.shiftName} (${t.shiftCode})', style: AppFonts.panel(size: 12, color: c.textMuted)),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           CardFieldGrid(
             children: [
               _Cell(
@@ -720,38 +1005,50 @@ class _TemplateCard extends StatelessWidget {
             ],
           ),
           if (t.leaveTags.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Leave Policies',
-              style: AppFonts.panel(size: 10.5, weight: FontWeight.w600, color: c.textSubtle),
-            ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Wrap(
               spacing: 4,
               runSpacing: 4,
-              children: [for (final tag in t.leaveTags) Pill(tag, color: tagBlue, dense: true)],
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Leaves:',
+                  style: AppFonts.panel(size: 10, weight: FontWeight.w600, color: c.textSubtle),
+                ),
+                for (final tag in t.leaveTags) Pill(tag, color: tagBlue, dense: true),
+              ],
             ),
           ],
           if (onApply != null || onEdit != null || onDelete != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Row(
               children: [
                 if (onApply != null)
                   applied
                       ? OutlinedButton.icon(
                           onPressed: null,
-                          icon: const Icon(Icons.bolt_rounded, size: 18),
-                          label: const Text('Active'),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            minimumSize: const Size(0, 30),
+                          ),
+                          icon: const Icon(Icons.bolt_rounded, size: 15),
+                          label: const Text('Active', style: TextStyle(fontSize: 12.5)),
                         )
                       : FilledButton.icon(
                           onPressed: onApply,
                           style: FilledButton.styleFrom(
                             backgroundColor: applyGreen,
                             foregroundColor: Colors.white,
+                            visualDensity: VisualDensity.compact,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            minimumSize: const Size(0, 30),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                           ),
-                          icon: const Icon(Icons.bolt_rounded, size: 18),
-                          label: const Text('Apply'),
+                          icon: const Icon(Icons.bolt_rounded, size: 15),
+                          label: const Text('Apply', style: TextStyle(fontSize: 12.5)),
                         ),
                 const Spacer(),
                 _RowActions(onEdit: onEdit, onDelete: onDelete),
@@ -790,12 +1087,12 @@ class _BranchCard extends StatelessWidget {
           ),
           Text(
             b.branchName,
-            style: AppFonts.panel(size: 14.5, weight: FontWeight.w700, color: c.textPrimary),
+            style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
           ),
-          if (b.district.isNotEmpty) Text(b.district, style: AppFonts.panel(size: 12, color: c.textMuted)),
-          const SizedBox(height: 10),
+          if (b.district.isNotEmpty) Text(b.district, style: AppFonts.panel(size: 11.5, color: c.textMuted)),
+          const SizedBox(height: 6),
           CardField('Location / Full Address', b.fullAddress.isEmpty ? '—' : b.fullAddress),
-          const SizedBox(height: 8),
+          const SizedBox(height: 5),
           CardFieldGrid(
             children: [
               Column(
@@ -893,30 +1190,30 @@ class _HolidayCard extends StatelessWidget {
           ),
           Text(
             h.holidayName,
-            style: AppFonts.panel(size: 14.5, weight: FontWeight.w700, color: c.textPrimary),
+            style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
           ),
           if (h.description.isNotEmpty) Text(h.description, style: AppFonts.panel(size: 11.5, color: c.textMuted)),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Wrap(
             spacing: 6,
-            runSpacing: 6,
+            runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.event_outlined, size: 15, color: c.textMuted),
+                  Icon(Icons.event_outlined, size: 14, color: c.textMuted),
                   const SizedBox(width: 4),
                   Text(
                     date.text,
-                    style: AppFonts.panel(size: 13, weight: FontWeight.w500, color: c.textPrimary),
+                    style: AppFonts.panel(size: 12.5, weight: FontWeight.w500, color: c.textPrimary),
                   ),
                 ],
               ),
               if (date.days != null) Pill('${date.days} Days', color: tagOrange, dense: true),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 5),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -925,6 +1222,122 @@ class _HolidayCard extends StatelessWidget {
               Pill(h.branchLabel, color: tagBlue, dense: true),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EventCard extends StatelessWidget {
+  const _EventCard({required this.event, this.onEdit, this.onDelete});
+  final HrEvent event;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    final e = event;
+    return PanelCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SettingsIdText(e.eventId.isEmpty ? e.key : e.eventId),
+              const SizedBox(width: 8),
+              Pill(e.status, color: settingStatusColor(e.status), dense: true),
+              const Spacer(),
+              _RowActions(onEdit: onEdit, onDelete: onDelete),
+            ],
+          ),
+          Text(
+            e.title.isEmpty ? '—' : e.title,
+            style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
+          ),
+          if (e.description.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(e.description, style: AppFonts.panel(size: 11.5, color: c.textMuted)),
+          ],
+          const SizedBox(height: 6),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.event_outlined, size: 14, color: c.textMuted),
+              const SizedBox(width: 4),
+              Text(
+                e.dateRangeText,
+                style: AppFonts.panel(size: 12.5, weight: FontWeight.w500, color: c.textPrimary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              Pill(e.eventType, color: tagOrange, dense: true),
+              Pill(e.branchName, color: tagBlue, dense: true),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IncentiveCard extends StatelessWidget {
+  const _IncentiveCard({required this.incentive, this.onCalculate, this.onEdit, this.onDelete});
+  final HrIncentive incentive;
+  final VoidCallback? onCalculate;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    final inc = incentive;
+    return PanelCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SettingsIdText(inc.incentiveId),
+              const Spacer(),
+              if (onCalculate != null)
+                IconButton(
+                  tooltip: 'Calculate Achievement',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onCalculate,
+                  icon: Icon(Icons.bolt_rounded, size: 20, color: c.action),
+                ),
+              _RowActions(onEdit: onEdit, onDelete: onDelete),
+            ],
+          ),
+          Text(
+            inc.displayTitle,
+            style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
+          ),
+          Text(inc.subtitle, style: AppFonts.panel(size: 11, color: c.textMuted)),
+          const SizedBox(height: 6),
+          CardFieldGrid(
+            children: [
+              CardField('Month', inc.incentiveMonth),
+              CardField('Target Qty', '${inc.targetQty}'),
+              CardField('Target Value', Fmt.inr(inc.targetValue)),
+            ],
+          ),
+          if (inc.incentiveTypes.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final t in inc.incentiveTypes) Pill(t, color: tagBlue, dense: true),
+              ],
+            ),
+          ],
         ],
       ),
     );

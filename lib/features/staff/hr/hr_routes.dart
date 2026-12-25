@@ -11,6 +11,7 @@ import 'hr_dashboard_screen.dart';
 import 'interviews/interview_form_screen.dart';
 import 'interviews/interviews_screen.dart';
 import 'settings/hr_settings_screen.dart';
+import 'settings/incentive_template_form_screen.dart';
 import 'settings/shift_template_form_screen.dart';
 
 /// Routes under /staff owned by HR Management — the web's `erp/hr/*` routes
@@ -73,12 +74,17 @@ final List<RouteBase> hrRoutes = [
       ),
       GoRoute(
         path: 'settings',
-        builder: (_, _) => const HrSettingsScreen(),
+        builder: (_, state) => HrSettingsScreen(initialTab: state.uri.queryParameters['tab']),
         routes: [
           GoRoute(path: 'templates/new', builder: (_, _) => const ShiftTemplateFormScreen()),
           GoRoute(
             path: 'templates/:id/edit',
             builder: (_, state) => ShiftTemplateFormScreen(templateId: state.pathParameters['id']),
+          ),
+          GoRoute(path: 'incentives/new', builder: (_, _) => const IncentiveTemplateFormScreen()),
+          GoRoute(
+            path: 'incentives/:id/edit',
+            builder: (_, state) => IncentiveTemplateFormScreen(incentiveId: state.pathParameters['id']),
           ),
         ],
       ),
