@@ -10,6 +10,7 @@ import '../../../core/utils/json.dart';
 import '../../../widgets/common.dart';
 import '../widgets/panel_form.dart';
 import '../widgets/staff_widgets.dart';
+import 'idle_logout_setting_card.dart';
 import 'settings_repository.dart';
 import 'settings_widgets.dart';
 
@@ -464,6 +465,7 @@ class _ConfigurationsTabState extends State<ConfigurationsTab> with AutomaticKee
         ];
       default:
         return [
+          const IdleLogoutSettingCard(),
           _Card(
             title: 'Security, RBAC & API Webhooks',
             icon: Icons.shield_outlined,

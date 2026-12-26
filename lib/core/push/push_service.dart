@@ -21,6 +21,9 @@ class PushOpen {
   /// `push.service.js`): `notificationId`, `category`, `recordType`,
   /// `recordId`.
   factory PushOpen.fromData(Map<String, dynamic> data) {
+    if (data['idleAlert'] == 'warning') {
+      return const PushOpen(route: '/staff');
+    }
     final id = data['notificationId']?.toString();
     final n = AppNotification({...data, 'id': ?id});
     return PushOpen(route: n.appRoute ?? '/staff/notifications', notificationId: id);

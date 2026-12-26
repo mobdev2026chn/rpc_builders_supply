@@ -106,9 +106,14 @@ class NotificationCenter extends ChangeNotifier {
       }
       final rooms = json['targetRooms'];
       final toMe = rooms is List && rooms.contains('user:${user.id}');
-      onLive?.call(AppNotification(json), direct: isSuper || toMe);
-      // Non-super users only see notifications targeted at them.
-      if (!isSuper && !toMe) return;
+      final isAdmin = isSuper || role.contains('admin');
+      final toAdminRoom = isAdmin &&
+          rooms is List &&
+          (rooms.contains('role:admin') || rooms.contains('role:superadmin') || rooms.contains('role:panel'));
+      final forMe = isSuper || toMe || toAdminRoom;
+      onLive?.call(AppNotification(json), direct: forMe);
+      // Non-admin users only see notifications targeted at them.
+      if (!forMe) return;
       _incoming.add(AppNotification(json));
       _unread += 1;
       notifyListeners();

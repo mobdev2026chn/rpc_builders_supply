@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/json.dart';
 import '../../data/models/app_user.dart';
 import '../../state/auth_controller.dart';
 import '../../state/theme_controller.dart';
@@ -34,9 +37,14 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _identifier = TextEditingController();
   final _password = TextEditingController();
+  final _otp = TextEditingController();
   bool _obscure = true;
   bool _remember = true;
   bool _submitting = false;
+  bool _otpRequired = false;
+  bool _resendingOtp = false;
+  Timer? _otpPollTimer;
+  String _lastAutofilledOtp = '';
   String? _error;
   bool _errorIsInfo = false;
 
@@ -58,15 +66,34 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     _loadRemembered();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final msg = context.read<AuthController>().takeSessionMessage();
-      if (msg != null && mounted) setState(() => _error = msg);
+      if (!mounted) return;
+      final auth = context.read<AuthController>();
+      final msg = auth.takeSessionMessage();
+      final idle = auth.takeIdleLockState();
+      if (idle.requiresOtp) {
+        setState(() {
+          _mode = SessionType.staff;
+          _otpRequired = true;
+          if (idle.email != null && idle.email!.isNotEmpty) _identifier.text = idle.email!;
+          _error = msg;
+          _errorIsInfo = false;
+        });
+        _startOtpPolling();
+      } else if (msg != null) {
+        setState(() {
+          if (msg.toLowerCase().contains('inactivity')) _mode = SessionType.staff;
+          _error = msg;
+        });
+      }
     });
   }
 
   @override
   void dispose() {
+    _otpPollTimer?.cancel();
     _identifier.dispose();
     _password.dispose();
+    _otp.dispose();
     super.dispose();
   }
 
@@ -102,10 +129,90 @@ class _LoginScreenState extends State<LoginScreen> {
   void _setMode(SessionType mode, {String? notice}) {
     setState(() {
       _mode = mode;
+      if (mode == SessionType.customer) {
+        _otpRequired = false;
+        _otpPollTimer?.cancel();
+      }
       _error = notice;
       _errorIsInfo = notice != null;
       _noCustomerAccount = false;
     });
+  }
+
+  void _startOtpPolling() {
+    _otpPollTimer?.cancel();
+    _pollOtpStatus();
+    _otpPollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _pollOtpStatus());
+  }
+
+  Future<void> _pollOtpStatus() async {
+    if (!mounted || _isCustomer || !_otpRequired) {
+      _otpPollTimer?.cancel();
+      return;
+    }
+    final id = _identifier.text.trim();
+    if (id.isEmpty) return;
+    try {
+      final res = await context.read<AuthController>().idleOtpStatus(id);
+      if (!mounted) return;
+      if (res['expired'] == true) {
+        _lastAutofilledOtp = '';
+        _otp.clear();
+        setState(() {
+          _error = 'Previous OTP expired. A new OTP has been sent to SuperAdmin.';
+          _errorIsInfo = true;
+        });
+        return;
+      }
+      final status = str(res, const ['status']);
+      final otp = str(res, const ['otp']);
+      if (status == 'accepted' && otp.isNotEmpty) {
+        if (_lastAutofilledOtp != otp) {
+          _lastAutofilledOtp = otp;
+          _otp.text = otp;
+          setState(() {
+            _error = 'SuperAdmin approved your unlock request! OTP autofilled.';
+            _errorIsInfo = true;
+          });
+        }
+      } else if (status == 'declined') {
+        setState(() {
+          _error = 'SuperAdmin declined your login unlock request.';
+          _errorIsInfo = false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleResendOtp() async {
+    final id = _identifier.text.trim();
+    if (id.isEmpty) {
+      setState(() {
+        _error = 'Please enter your email or mobile number first.';
+        _errorIsInfo = false;
+      });
+      return;
+    }
+    setState(() => _resendingOtp = true);
+    try {
+      _lastAutofilledOtp = '';
+      _otp.clear();
+      final res = await context.read<AuthController>().resendIdleOtp(id);
+      if (!mounted) return;
+      setState(() {
+        _error = str(res, const ['message'], 'A new 6-digit unlock OTP has been sent to SuperAdmin.');
+        _errorIsInfo = true;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e is ApiException ? e.message : 'Failed to generate a new OTP.';
+          _errorIsInfo = false;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _resendingOtp = false);
+    }
   }
 
   /// Opens customer sign-up, carrying over the email or mobile number typed.
@@ -128,7 +235,13 @@ class _LoginScreenState extends State<LoginScreen> {
       final remember = _remember;
       final identifier = _identifier.text.trim();
       final auth = context.read<AuthController>()..rememberSession = remember;
-      final user = await auth.signIn(identifier, _password.text, as: _mode);
+      final user = await auth.signIn(
+        identifier,
+        _password.text,
+        as: _mode,
+        otp: (!_isCustomer && _otpRequired) ? _otp.text : null,
+      );
+      _otpPollTimer?.cancel();
       await _saveRemembered(remember: remember, identifier: identifier);
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -137,6 +250,21 @@ class _LoginScreenState extends State<LoginScreen> {
       // The router redirect moves us to the right workspace.
     } on WrongAccountTypeException catch (e) {
       if (mounted) _setMode(e.actual, notice: e.message);
+    } on IdleOtpRequiredException catch (e) {
+      if (mounted) {
+        setState(() {
+          _mode = SessionType.staff;
+          _otpRequired = true;
+          if (e.email.isNotEmpty && _identifier.text.trim().isEmpty) _identifier.text = e.email;
+          if (e.expired) {
+            _otp.clear();
+            _lastAutofilledOtp = '';
+          }
+          _error = e.message;
+          _errorIsInfo = false;
+        });
+        _startOtpPolling();
+      }
     } on ApiException catch (e) {
       // The server answers "Invalid email or password" both for an unknown
       // account and a wrong password, so a refused customer sign-in offers
@@ -283,9 +411,11 @@ class _LoginScreenState extends State<LoginScreen> {
             TextFormField(
               controller: _password,
               obscureText: _obscure,
-              textInputAction: TextInputAction.done,
+              textInputAction: (!_isCustomer && _otpRequired) ? TextInputAction.next : TextInputAction.done,
               autofillHints: const [AutofillHints.password],
-              onFieldSubmitted: (_) => _submit(),
+              onFieldSubmitted: (_) {
+                if (_isCustomer || !_otpRequired) _submit();
+              },
               style: _inputStyle,
               decoration: _decoration(
                 hint: 'Enter your password',
@@ -301,6 +431,39 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               validator: (v) => (v == null || v.isEmpty) ? 'Please enter your password' : null,
             ),
+            if (!_isCustomer && _otpRequired) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: _label('SuperAdmin Unlock OTP')),
+                  TextButton(
+                    onPressed: (_submitting || _resendingOtp) ? null : _handleResendOtp,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: _c.link,
+                    ),
+                    child: Text(
+                      _resendingOtp ? 'Sending…' : 'Resend OTP',
+                      style: AppFonts.panel(size: 12, weight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+              TextFormField(
+                controller: _otp,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
+                style: AppFonts.mono(size: 15, weight: FontWeight.w600, color: _c.body),
+                decoration: _decoration(
+                  hint: 'Enter 6-digit SuperAdmin OTP',
+                  icon: Icons.verified_user_outlined,
+                ),
+                validator: (v) => (v == null || v.trim().length < 4) ? 'Please enter the SuperAdmin unlock OTP' : null,
+              ),
+            ],
             const SizedBox(height: 4),
             Row(
               children: [

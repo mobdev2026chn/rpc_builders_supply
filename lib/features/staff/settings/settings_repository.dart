@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/json.dart';
+import '../../../state/idle_logout_controller.dart';
 
 /// Settings → module / submodule keys (erpModules.js, routes guarded by
 /// ModuleProtectedRoute moduleKey="Settings").
@@ -153,8 +154,11 @@ class SettingsRepository {
 
   Future<Json> crm() async => objectFrom(await api.get('/settings/crm'), const ['settings', 'data']);
 
+  Future<IdleLogoutConfig> idleLogoutConfig() async =>
+      IdleLogoutConfig.fromJson(objectFrom(await api.get('/settings/crm/idle-logout'), const ['data', 'settings']));
+
   Future<Json> saveCrm(Json body) async =>
-      objectFrom(await api.put('/settings/crm', body: body), const ['data']);
+      objectFrom(await api.put('/settings/crm', body: body), const ['data', 'settings']);
 
   // ─── Integrations ────────────────────────────────────────────────────────
 

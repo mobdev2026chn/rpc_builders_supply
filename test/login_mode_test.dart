@@ -31,7 +31,7 @@ class _FakeAuth extends AuthController {
   final remembered = <bool>[];
 
   @override
-  Future<AppUser> signIn(String identifier, String password, {required SessionType as}) async {
+  Future<AppUser> signIn(String identifier, String password, {required SessionType as, String? otp}) async {
     requested.add(as);
     remembered.add(rememberSession);
     if (succeed) return AppUser({'_id': 'u1', 'fullName': 'Ravi Kumar'}, as);

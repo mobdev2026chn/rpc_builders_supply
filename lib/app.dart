@@ -12,9 +12,11 @@ import 'data/repositories/staff_repository.dart';
 import 'features/staff/widgets/staff_widgets.dart';
 import 'router.dart';
 import 'state/auth_controller.dart';
+import 'state/idle_logout_controller.dart';
 import 'state/notification_center.dart';
 import 'state/quote_cart.dart';
 import 'state/theme_controller.dart';
+import 'widgets/idle_logout_guard.dart';
 import 'widgets/theme_reveal.dart';
 
 class RpcApp extends StatefulWidget {
@@ -47,6 +49,12 @@ class _RpcAppState extends State<RpcApp> {
   late final GoRouter _router = buildRouter(widget.auth);
   late final StaffRepository _staffRepo = StaffRepository(widget.api);
   late final NotificationCenter _notifications = NotificationCenter(widget.auth, _staffRepo);
+  late final IdleLogoutController _idleLogout = IdleLogoutController(
+    widget.auth,
+    widget.api,
+    showPushAlert: LocalAlerts.showDirectAlert,
+    cancelPushAlert: LocalAlerts.cancel,
+  );
 
   @override
   void initState() {
@@ -84,6 +92,7 @@ class _RpcAppState extends State<RpcApp> {
     _router.routerDelegate.removeListener(_openPush);
     _router.routerDelegate.removeListener(_markMenu);
     _notifications.dispose();
+    _idleLogout.dispose();
     _router.dispose();
     super.dispose();
   }
@@ -100,6 +109,7 @@ class _RpcAppState extends State<RpcApp> {
         ChangeNotifierProvider<QuoteCart>.value(value: widget.cart),
         ChangeNotifierProvider<ThemeController>.value(value: widget.theme),
         ChangeNotifierProvider<NotificationCenter>.value(value: _notifications),
+        ChangeNotifierProvider<IdleLogoutController>.value(value: _idleLogout),
       ],
       child: Builder(
         builder: (context) {
@@ -115,7 +125,10 @@ class _RpcAppState extends State<RpcApp> {
             // Light / dark changes are revealed by ThemeReveal instead of a
             // colour cross-fade.
             themeAnimationDuration: Duration.zero,
-            builder: (context, child) => ThemeReveal(child: child ?? const SizedBox()),
+            builder: (context, child) => IdleLogoutGuard(
+              controller: _idleLogout,
+              child: ThemeReveal(child: child ?? const SizedBox()),
+            ),
             routerConfig: _router,
           );
         },

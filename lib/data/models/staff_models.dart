@@ -219,6 +219,7 @@ class AppNotification {
       'inventory' => '/staff/inventory',
       'user' when id.isNotEmpty => '/staff/users/$id',
       'user' => '/staff/users',
+      'idlelockotp' => '/staff/notifications',
       'transaction' || 'payment' => '/staff/payments',
       _ => null,
     };
@@ -232,6 +233,7 @@ class AppNotification {
         'dispatch' => const Color(0xFFF59E0B),
         'vendor' => const Color(0xFFEC4899),
         'auth' => const Color(0xFF6366F1),
+        'security' => const Color(0xFFD97706),
         'inventory' => const Color(0xFF0EA5E9),
         'reminder' || 'system' => const Color(0xFFEA580C),
         _ => const Color(0xFF64748B),
@@ -245,6 +247,7 @@ class AppNotification {
         'dispatch' => Icons.local_shipping_outlined,
         'vendor' => Icons.storefront_outlined,
         'auth' => Icons.lock_outline_rounded,
+        'security' => Icons.security_rounded,
         'inventory' => Icons.inventory_2_outlined,
         'reminder' => Icons.alarm_rounded,
         _ => Icons.notifications_none_rounded,

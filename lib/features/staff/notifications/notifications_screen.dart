@@ -31,6 +31,7 @@ class NotificationsScreen extends StatefulWidget {
     'user': 'User',
     'inventory': 'Inventory',
     'auth': 'Auth',
+    'security': 'Security',
     'system': 'System',
   };
 
@@ -43,6 +44,7 @@ class NotificationsScreen extends StatefulWidget {
     'cancelled': ('Cancelled', Color(0xFFC026D3)),
     'reminder_due': ('Reminder Due', Color(0xFFFA541C)),
     'reminder': ('Reminder', Color(0xFFEA580C)),
+    'otp': ('OTP', Color(0xFFD97706)),
   };
 
   @override
@@ -221,6 +223,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       _reload();
     } catch (e) {
       if (mounted) showSnack(context, '$e'.isNotEmpty ? '$e' : 'Failed to resolve credit change request.');
+    } finally {
+      if (mounted) setState(() => _resolving = null);
+    }
+  }
+
+  Future<void> _resolveIdleOtp(AppNotification n, String decision) async {
+    final approval = asJson(n.raw['approval']);
+    final userId = str(approval, const ['userId'], n.recordId);
+    if (userId.isEmpty) return;
+    setState(() => _resolving = n.id);
+    try {
+      final msg = await _repo.resolveIdleLockOtp(userId: userId, notificationId: n.id, decision: decision);
+      if (!mounted) return;
+      showSnack(
+        context,
+        msg.isNotEmpty ? msg : 'Employee unlock OTP ${decision == 'accept' ? 'accepted' : 'declined'}.',
+      );
+      _reload();
+    } catch (e) {
+      if (mounted) showSnack(context, '$e'.isNotEmpty ? '$e' : 'Failed to resolve employee unlock OTP.');
     } finally {
       if (mounted) setState(() => _resolving = null);
     }
@@ -411,6 +433,7 @@ flexibleSpace: const AppBarSkyline(),
     final approvalType = str(approval, const ['type']);
     final approvalStatus = str(approval, const ['status']);
     final isCredit = approvalType == 'customer_available_credit' || approvalType == 'rfq_credit_approval';
+    final isIdleOtp = approvalType == 'idle_lock_otp';
     final action = n.action;
     final actionTag = NotificationsScreen.actions[action];
     final by = str(raw, const ['performedBy.formatted', 'performedBy.name', 'performedBy.role']);
@@ -477,7 +500,7 @@ flexibleSpace: const AppBarSkyline(),
                             color: actionTag?.$2 ?? const Color(0xFF64748B),
                             dense: true,
                           ),
-                        if (approvalType == 'customer_available_credit' &&
+                        if ((approvalType == 'customer_available_credit' || isIdleOtp) &&
                             approvalStatus.isNotEmpty &&
                             approvalStatus != 'pending')
                           Pill(
@@ -535,10 +558,13 @@ flexibleSpace: const AppBarSkyline(),
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 2,
               children: [
-                if (_isAdmin && isCredit && approvalStatus == 'pending') ...[
+                if ((_isAdmin && isCredit || staffPermissions(context).isSuperAdmin && isIdleOtp) &&
+                    approvalStatus == 'pending') ...[
                   FilledButton.icon(
                     style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, backgroundColor: c.action),
-                    onPressed: _resolving != null ? null : () => _resolveCredit(n, 'accept'),
+                    onPressed: _resolving != null
+                        ? null
+                        : () => isIdleOtp ? _resolveIdleOtp(n, 'accept') : _resolveCredit(n, 'accept'),
                     icon: busy
                         ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.check_circle_outline_rounded, size: 16),
@@ -547,7 +573,9 @@ flexibleSpace: const AppBarSkyline(),
                   const SizedBox(width: 6),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: c.danger),
-                    onPressed: _resolving != null ? null : () => _resolveCredit(n, 'decline'),
+                    onPressed: _resolving != null
+                        ? null
+                        : () => isIdleOtp ? _resolveIdleOtp(n, 'decline') : _resolveCredit(n, 'decline'),
                     icon: const Icon(Icons.close_rounded, size: 16),
                     label: const Text('Decline'),
                   ),
@@ -601,7 +629,7 @@ flexibleSpace: const AppBarSkyline(),
   /// Web Z5: unknown categories use the "system" style (orange).
   static Color _categoryColor(String category) => switch (category) {
     'user' => const Color(0xFF8B5CF6),
-    'lead' || 'customer' || 'rfq' || 'order' || 'dispatch' || 'vendor' || 'auth' || 'inventory' || 'reminder' =>
+    'lead' || 'customer' || 'rfq' || 'order' || 'dispatch' || 'vendor' || 'auth' || 'security' || 'inventory' || 'reminder' =>
       AppNotification.categoryColor(category),
     _ => const Color(0xFFEA580C),
   };

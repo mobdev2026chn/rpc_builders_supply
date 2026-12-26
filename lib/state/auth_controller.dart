@@ -23,6 +23,19 @@ class WrongAccountTypeException implements Exception {
   String toString() => message;
 }
 
+/// Panel sign-in rejected because the daily idle auto-logout limit was reached
+/// and a 6-digit SuperAdmin unlock OTP is required.
+class IdleOtpRequiredException implements Exception {
+  const IdleOtpRequiredException(this.message, {this.email = '', this.expired = false});
+
+  final String message;
+  final String email;
+  final bool expired;
+
+  @override
+  String toString() => message;
+}
+
 /// Owns the signed-in session. The login screen asks for the account type:
 /// customers go to the shopping experience, panel users to the role-based
 /// ERP workspace.
@@ -37,6 +50,8 @@ class AuthController extends ChangeNotifier {
   AuthStatus _status = AuthStatus.unknown;
   AppUser? _user;
   String? _sessionMessage;
+  bool _idleLockRequiresOtp = false;
+  String? _idleLockEmail;
 
   AuthStatus get status => _status;
   AppUser? get user => _user;
@@ -57,6 +72,14 @@ class AuthController extends ChangeNotifier {
     final m = _sessionMessage;
     _sessionMessage = null;
     return m;
+  }
+
+  /// One-shot idle-lock OTP prompt state for the login screen.
+  ({bool requiresOtp, String? email}) takeIdleLockState() {
+    final out = (requiresOtp: _idleLockRequiresOtp, email: _idleLockEmail);
+    _idleLockRequiresOtp = false;
+    _idleLockEmail = null;
+    return out;
   }
 
   // ─── Session restore ──────────────────────────────────────────────────────
@@ -112,15 +135,30 @@ class AuthController extends ChangeNotifier {
   ///
   /// Throws [WrongAccountTypeException] when the credentials are valid but
   /// belong to the other kind of account, so the screen can switch modes.
-  Future<AppUser> signIn(String identifier, String password, {required SessionType as}) async {
+  Future<AppUser> signIn(String identifier, String password, {required SessionType as, String? otp}) async {
     final id = identifier.trim();
-    final body = {'email': id, 'identifier': id, 'password': password};
+    final trimmedOtp = otp?.trim() ?? '';
+    final body = {
+      'email': id,
+      'identifier': id,
+      'password': password,
+      if (as == SessionType.staff && trimmedOtp.isNotEmpty) 'otp': trimmedOtp,
+    };
 
     if (as == SessionType.staff) {
       try {
         final res = asJson(await _api.post('/auth/user/login', body: body));
         return await _startSession(res, SessionType.staff);
       } on ApiException catch (e) {
+        final data = asJson(e.data);
+        final details = asJson(data['details']);
+        if (data['code'] == 'IDLE_OTP_REQUIRED' || details['requiresOtp'] == true) {
+          throw IdleOtpRequiredException(
+            e.message,
+            email: str(details, const ['email'], id),
+            expired: details['expired'] == true,
+          );
+        }
         // The panel answers 403 "Customer accounts do not have access…".
         if (e.isForbidden && e.message.toLowerCase().contains('customer')) {
           throw const WrongAccountTypeException(SessionType.customer);
@@ -228,6 +266,27 @@ class AuthController extends ChangeNotifier {
   /// Runs [hook] at the start of every sign-out, while the session is still
   /// valid (e.g. removing this phone from push notifications).
   void addSignOutHook(Future<void> Function() hook) => _signOutHooks.add(hook);
+
+  Future<Json> idleOtpStatus(String identifier) async => asJson(
+    await _api.get('/auth/panel/idle-otp/status', query: {'identifier': identifier.trim()}),
+  );
+
+  Future<Json> resendIdleOtp(String identifier) async => asJson(
+    await _api.post('/auth/panel/idle-otp/resend', body: {'identifier': identifier.trim()}),
+  );
+
+  /// Completes an automatic idle logout after `POST /auth/panel/idle-lock`,
+  /// running sign-out hooks without calling `/auth/logout`.
+  Future<void> completeIdleLogout({required String message, bool requiresOtp = false, String? email}) async {
+    for (final hook in _signOutHooks) {
+      try {
+        await hook().timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
+    _idleLockRequiresOtp = requiresOtp;
+    _idleLockEmail = email;
+    await _clear(message: message);
+  }
 
   Future<void> signOut() async {
     for (final hook in _signOutHooks) {

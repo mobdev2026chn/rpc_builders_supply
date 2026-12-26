@@ -225,6 +225,35 @@ class LocalAlerts {
     );
   }
 
+  /// Shows an immediate local push notification (e.g. idle auto-logout alerts).
+  static Future<void> showDirectAlert({
+    required int id,
+    required String title,
+    required String body,
+    Map<String, dynamic>? data,
+  }) async {
+    try {
+      if (!_ready) await init();
+      await _plugin.show(
+        id: id & 0x7fffffff,
+        title: title,
+        body: body,
+        notificationDetails: _details,
+        payload: data == null ? null : jsonEncode(data),
+      );
+    } catch (e) {
+      debugPrint('[alerts] direct alert skipped: $e');
+    }
+  }
+
+  /// Cancels an active local push notification by [id].
+  static Future<void> cancel(int id) async {
+    try {
+      if (!_ready) return;
+      await _plugin.cancel(id: id & 0x7fffffff);
+    } catch (_) {}
+  }
+
   static Map<String, dynamic>? _decode(String? payload) {
     if (payload == null || payload.isEmpty) return null;
     try {

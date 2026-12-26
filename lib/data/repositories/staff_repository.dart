@@ -158,4 +158,20 @@ class StaffRepository {
         asJson(await _api.patch('/notifications/$id/customer-credit', body: {'decision': decision})),
         const ['message'],
       );
+
+  /// POST /auth/panel/idle-otp/resolve — SuperAdmin accepts or declines an
+  /// employee's idle-lock unlock OTP request ([decision] 'accept' | 'decline').
+  Future<String> resolveIdleLockOtp({
+    required String userId,
+    required String notificationId,
+    required String decision,
+  }) async {
+    final res = asJson(
+      await _api.post(
+        '/auth/panel/idle-otp/resolve',
+        body: {'userId': userId, 'notificationId': notificationId, 'decision': decision},
+      ),
+    );
+    return str(res, const ['message']);
+  }
 }
