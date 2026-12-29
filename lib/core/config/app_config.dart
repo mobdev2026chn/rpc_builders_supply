@@ -2,19 +2,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Runtime configuration for the backend connection.
 ///
-/// Two hosted servers: dev (the default) and production.
+/// Two hosted servers: production (the default) and dev.
 ///
-///   flutter run                            → dev, https://rcpdev.askeva.io/api
-///   flutter run --dart-define=ENV=prod     → production, https://rpc.askeva.io/api
+///   flutter run                            → production, https://rpc.askeva.io/api
+///   flutter run --dart-define=ENV=dev      → dev, https://rcpdev.askeva.io/api
 ///
 /// The API base URL resolves in this order:
 ///   1. A value saved from the in-app "Server settings" sheet (long-press the
-///      logo on the sign-in screen), which has one-tap Production / Dev choices,
-///      when saved for the current build default.
+///      logo on the sign-in screen in debug builds), which has one-tap
+///      Production / Dev choices, when saved for the current build default.
 ///   2. `--dart-define=API_BASE_URL=https://your-host/api` at build time, for
 ///      any other backend (e.g. a local one from the emulator:
 ///      http://10.0.2.2:5006/api).
-///   3. The server picked by `--dart-define=ENV=dev|prod` (dev if unset).
+///   3. The server picked by `--dart-define=ENV=prod|dev` (prod if unset).
 class AppConfig {
   AppConfig._();
 
@@ -25,8 +25,8 @@ class AppConfig {
   static const String devApiBaseUrl = 'https://rcpdev.askeva.io/api';
   static const String localApiBaseUrl = 'http://localhost:5006/api';
 
-  /// `dev` or `prod`, from `--dart-define=ENV=...`.
-  static const String environment = String.fromEnvironment('ENV', defaultValue: 'dev');
+  /// `prod` or `dev`, from `--dart-define=ENV=...`.
+  static const String environment = String.fromEnvironment('ENV', defaultValue: 'prod');
 
   static const String defaultApiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',

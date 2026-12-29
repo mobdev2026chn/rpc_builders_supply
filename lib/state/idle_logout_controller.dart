@@ -231,11 +231,28 @@ class IdleLogoutController extends ChangeNotifier {
     final cancel = cancelPushAlert;
     if (cancel != null) unawaited(cancel(warningNotificationId));
     try {
-      final res = asJson(await _api.post('/auth/panel/idle-lock'));
+      var res = asJson(await _api.post('/auth/panel/idle-lock'));
       if (res['loggedOut'] == true) {
-        final limitReached = res['limitReached'] == true || res['requiresSuperAdminOtp'] == true;
-        final limit = (numOrNull(res, const ['idleLogoutLimit']) ?? _config.dailyLimit).toInt();
-        final count = (numOrNull(res, const ['idleLogoutCount']) ?? 1).toInt();
+        var limitReached = res['limitReached'] == true || res['requiresSuperAdminOtp'] == true;
+        var limit = (numOrNull(res, const ['idleLogoutLimit']) ?? _config.dailyLimit).toInt();
+        var count = (numOrNull(res, const ['idleLogoutCount']) ?? 1).toInt();
+        // The backend checks `currentCount >= idleLogoutLimit` *before*
+        // incrementing `idleLogoutCount`, so reaching N/N (e.g. 1/1) leaves
+        // `limitReached: false` until a subsequent `/auth/panel/idle-lock`
+        // call. Trigger that lock call immediately while the token is still
+        // valid so reaching N/N activates the SuperAdmin unlock OTP right away
+        // without needing any backend change.
+        if (!limitReached && count >= limit) {
+          try {
+            final lockRes = asJson(await _api.post('/auth/panel/idle-lock'));
+            if (lockRes['loggedOut'] == true) {
+              res = lockRes;
+              limitReached = res['limitReached'] == true || res['requiresSuperAdminOtp'] == true;
+              limit = (numOrNull(res, const ['idleLogoutLimit']) ?? _config.dailyLimit).toInt();
+              count = (numOrNull(res, const ['idleLogoutCount']) ?? count).toInt();
+            }
+          } catch (_) {}
+        }
         final msg = limitReached
             ? 'Daily idle logout limit ($limit) reached. An unlock OTP has been sent to SuperAdmin.'
             : 'Logged out due to inactivity ($count/$limit today).';
@@ -248,10 +265,13 @@ class IdleLogoutController extends ChangeNotifier {
             data: {'category': 'auth', 'idleAlert': limitReached ? 'otp_required' : 'locked'},
           );
         }
+        final lockEmail = limitReached
+            ? str(_auth.user?.raw ?? const {}, const ['email', 'phone', 'mobileNumber'], _auth.user?.email ?? '')
+            : null;
         await _auth.completeIdleLogout(
           message: msg,
           requiresOtp: limitReached,
-          email: limitReached ? _auth.user?.email : null,
+          email: (lockEmail != null && lockEmail.isNotEmpty) ? lockEmail : null,
         );
         return;
       }

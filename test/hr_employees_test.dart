@@ -193,6 +193,16 @@ class _FakeHrRepository extends HrRepository {
   Future<Json> hrSettings() async => _settings;
 
   @override
+  Future<List<Json>> incentives([Map<String, dynamic>? params]) async => [
+    {
+      'incentiveId': 'INC-001',
+      'templateName': 'Sales Tier',
+      'incentiveType': 'Target',
+      'calculationPeriod': 'Monthly',
+    },
+  ];
+
+  @override
   Future<List<Json>> assetAllocations([Map<String, dynamic>? params]) async => [
     {'allocationId': 'AL-1', 'assetId': 'AS-1', 'assetName': 'Laptop', 'employeeId': 'EMP-001', 'status': 'Active'},
   ];
@@ -494,7 +504,11 @@ void main() {
         'resume': {'name': 'cv.pdf', 'url': 'https://cdn.test/cv.pdf'},
       },
     );
-    expect(prefilled['employmentStatus'], 'Probation');
+    expect(prefilled['employmentStatus'], 'Active');
+    expect(prefilled['providentFundMode'], 'Percentage');
+    expect(prefilled['providentFund'], 0);
+    expect(prefilled['employeeStateInsuranceMode'], 'Percentage');
+    expect(prefilled['employeeStateInsurance'], 0);
     expect(prefilled['experienceType'], 'Experienced');
     expect(prefilled['totalExperienceYears'], 2);
     expect(prefilled['designation'], 'Accounts');
@@ -505,18 +519,55 @@ void main() {
     expect(newEmployeeFormValues(candidate: {'experienceYears': 0})['experienceType'], 'Fresher');
   });
 
-  test('required documents need an uploaded http file', () {
-    final values = employeeFormValues(_full);
-    expect(hasRequiredEmployeeDocuments(values), isTrue);
-    expect(hasRequiredEmployeeDocuments({...values, 'panDocument': null}), isFalse);
+  test('required documents need an uploaded http file (matching AddEmployee & validator)', () {
+    final base = employeeFormValues(_full);
+    final durableDoc = EmpFile(uid: 'u', name: 'doc.pdf', url: 'https://cdn.test/doc.pdf');
+    final complete = {
+      ...base,
+      'resume': durableDoc,
+      'offerLetter': durableDoc,
+      'educations': [
+        {...asJsonList(base['educations']).first, 'certificate': durableDoc},
+      ],
+    };
+    expect(hasRequiredEmployeeDocuments(complete), isTrue);
+    expect(hasRequiredEmployeeDocuments({...complete, 'panDocument': null}), isFalse);
+    expect(hasRequiredEmployeeDocuments({...complete, 'resume': null}), isFalse);
+    expect(hasRequiredEmployeeDocuments({...complete, 'offerLetter': null}), isFalse);
     expect(
       hasRequiredEmployeeDocuments({
-        ...values,
-        'otherDocuments': [
-          {'documentName': 'X', 'documentFile': null},
+        ...complete,
+        'educations': [
+          {...asJsonList(complete['educations']).first, 'certificate': null},
         ],
       }),
       isFalse,
+    );
+    expect(
+      hasRequiredEmployeeDocuments({
+        ...complete,
+        'experiences': [
+          {...asJsonList(complete['experiences']).first, 'experienceCertificate': null},
+        ],
+      }),
+      isFalse,
+    );
+  });
+
+  test('computeEmployeeCompletionPercent and incentiveTemplateOptions match AddEmployee.jsx', () {
+    final blank = newEmployeeFormValues(employeeId: 'EMP-009');
+    final pct = computeEmployeeCompletionPercent(blank);
+    expect(pct, inInclusiveRange(10, 25));
+    expect(
+      incentiveTemplateOptions([
+        {
+          'incentiveId': 'INC-001',
+          'templateName': 'Sales Tier',
+          'incentiveType': 'Target',
+          'calculationPeriod': 'Monthly',
+        },
+      ], null),
+      [('INC-001 — Sales Tier (Target · Monthly)', 'INC-001')],
     );
   });
 
@@ -671,7 +722,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the add form prefills an interview candidate and blocks an empty save', (tester) async {
+  testWidgets('the add form shows Web sections, PF/ESI/Incentives, Completion %, and Copy from Personal', (
+    tester,
+  ) async {
     final repo = _FakeHrRepository();
     await _pump(
       tester,
@@ -685,15 +738,47 @@ void main() {
       repo: repo,
     );
     expect(find.text('Add Employee'), findsWidgets);
+    expect(find.text('Form Completion'), findsOneWidget);
     expect(find.text('EMP-004'), findsOneWidget);
     expect(find.text('Kavin'), findsOneWidget);
+    expect(find.text('Profile Photo *'), findsOneWidget);
+    expect(find.text('Last Name'), findsOneWidget);
+    expect(find.text('Blood Group *'), findsOneWidget);
+    expect(find.text('Marital Status *'), findsOneWidget);
+    expect(find.text('Employee Source *'), findsOneWidget);
+    expect(find.text('3. Salary Information'), findsOneWidget);
+    expect(find.text('Provident Fund (PF) *'), findsOneWidget);
+    expect(find.text('Employee State Insurance (ESI) *'), findsOneWidget);
+    expect(find.text('Incentives *'), findsOneWidget);
+    expect(find.text('Attendance Shift *'), findsOneWidget);
+    expect(find.text('Reporting Manager'), findsNothing);
     expect(find.text('Add Previous Employment'), findsOneWidget);
+    expect(find.text('Copy from Personal Account'), findsOneWidget);
     expect(find.text('8. Other Documents'), findsOneWidget);
+
     await tester.tap(find.text('Save Employee'));
     await tester.pump();
     expect(find.text('Please complete all required highlighted fields.'), findsOneWidget);
+    expect(find.text('Please upload a profile photo.'), findsOneWidget);
     expect(find.text('Select gender'), findsWidgets);
+    expect(find.text('Please select blood group'), findsOneWidget);
+    expect(find.text('Please enter alternate mobile number'), findsOneWidget);
+    expect(find.text('Please select marital status'), findsOneWidget);
+    expect(find.text('Please select employee source'), findsOneWidget);
+    expect(find.text('Please select incentive template'), findsOneWidget);
+    expect(find.text('Please upload resume'), findsOneWidget);
+    expect(find.text('Please upload offer letter'), findsOneWidget);
     expect(repo.created, isEmpty);
+
+    // Copy from Personal Account warns when empty, then copies when entered.
+    await tester.tap(find.text('Copy from Personal Account'));
+    await tester.pump();
+    expect(find.text('Please enter Personal Account details first.'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Account Holder Name *').first, 'Kavin M');
+    await tester.tap(find.text('Copy from Personal Account'));
+    await tester.pump();
+    expect(find.text('Copied Personal Account details to Salary Account.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -746,6 +831,7 @@ void main() {
     await tester.tap(find.byTooltip('Salary Bank Details Reminder'));
     await tester.pumpAndSettle();
     expect(find.text('Salary Bank Details Reminder'), findsOneWidget);
+    expect(find.text('Disable Reminder'), findsOneWidget);
     expect(find.textContaining('3 current employee(s) need salary bank details'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
@@ -756,6 +842,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Period Target — Arun Kumar (EMP-001)'), findsOneWidget);
     expect(find.text("No incentive template linked to this employee's salary structure"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('dueSalaryBankEmployees evaluates daysAfterJoining, time and notified keys', () {
+    final now = DateTime(2026, 2, 1, 10, 0);
+    const scheduleEnabled = SalaryBankReminderSchedule(enabled: true, daysAfterJoining: 7, time: '09:00');
+    final due = dueSalaryBankEmployees(_employees, scheduleEnabled, now);
+    // e1 joined 2026-01-15 -> 17 days ago (>= 7) and missing salary bank fields.
+    expect(due.map((d) => d.employee.employeeId), contains('EMP-001'));
+
+    // Before scheduled time -> empty.
+    expect(dueSalaryBankEmployees(_employees, scheduleEnabled, DateTime(2026, 2, 1, 8, 30)), isEmpty);
+
+    // Already notified key -> excluded.
+    final already = SalaryBankReminderSchedule(
+      enabled: true,
+      daysAfterJoining: 7,
+      time: '09:00',
+      notifiedEmployeeKeys: [due.first.notificationKey],
+    );
+    expect(dueSalaryBankEmployees(_employees, already, now), isEmpty);
+  });
+
+  testWidgets('Employees Reminder button saves schedule and shows due Salary Account Completion Reminder', (
+    tester,
+  ) async {
+    await _pump(tester, const EmployeesScreen());
+    await const SalaryBankReminderSchedule(enabled: false, daysAfterJoining: 1, time: '00:00').save();
+    expect(find.text('Reminder'), findsOneWidget);
+
+    await tester.tap(find.text('Reminder'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Reminder'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Salary Account Completion Reminder'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 

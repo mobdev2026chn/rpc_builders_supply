@@ -60,8 +60,11 @@ final List<RouteBase> crmRecordsRoutes = [
         routes: [
           GoRoute(
             path: 'move-to-order',
-            builder: (_, state) =>
-                RfqMoveToOrderScreen(rfqId: state.pathParameters['id']!, initial: _extra<RfqRecord>(state)),
+            builder: (_, state) => RfqMoveToOrderScreen(
+              rfqId: state.pathParameters['id']!,
+              initial: _extra<RfqRecord>(state),
+              initialTab: state.uri.queryParameters['tab'],
+            ),
           ),
         ],
       ),

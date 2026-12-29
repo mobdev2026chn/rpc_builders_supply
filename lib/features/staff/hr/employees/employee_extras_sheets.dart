@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -52,6 +53,49 @@ List<({Employee employee, List<String> missing})> employeesMissingSalaryBank(Lis
     if (!_currentStatuses.contains(st)) continue;
     final missing = missingSalaryBankFields(e);
     if (missing.isNotEmpty) out.add((employee: e, missing: missing));
+  }
+  return out;
+}
+
+typedef DueSalaryBankEmployee = ({
+  Employee employee,
+  List<String> missing,
+  DateTime joinDate,
+  int daysSinceJoining,
+  String notificationKey,
+});
+
+List<DueSalaryBankEmployee> dueSalaryBankEmployees(
+  List<Employee> employees,
+  SalaryBankReminderSchedule schedule,
+  DateTime now,
+) {
+  if (!schedule.enabled) return const [];
+  final parts = schedule.time.split(':');
+  final hh = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 9).clamp(0, 23) : 9;
+  final mm = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0).clamp(0, 59) : 0;
+  final nowHm = '${'${now.hour}'.padLeft(2, '0')}:${'${now.minute}'.padLeft(2, '0')}';
+  final targetHm = '${'$hh'.padLeft(2, '0')}:${'$mm'.padLeft(2, '0')}';
+  if (nowHm.compareTo(targetHm) < 0) return const [];
+
+  final already = schedule.notifiedEmployeeKeys.toSet();
+  final today = DateUtils.dateOnly(now);
+  final out = <DueSalaryBankEmployee>[];
+  for (final item in employeesMissingSalaryBank(employees)) {
+    final joinDate = dateOrNull(item.employee.raw, const ['joiningDate', 'dateOfJoining', 'createdAt']);
+    if (joinDate == null) continue;
+    final days = today.difference(DateUtils.dateOnly(joinDate)).inDays;
+    if (days < schedule.daysAfterJoining) continue;
+    final empKey = item.employee.employeeId.isNotEmpty ? item.employee.employeeId : item.employee.id;
+    final notificationKey = '$empKey:${DateFormat('yyyy-MM-dd').format(joinDate)}:${schedule.daysAfterJoining}';
+    if (already.contains(notificationKey)) continue;
+    out.add((
+      employee: item.employee,
+      missing: item.missing,
+      joinDate: joinDate,
+      daysSinceJoining: days,
+      notificationKey: notificationKey,
+    ));
   }
   return out;
 }
@@ -152,14 +196,114 @@ String _format12h(TimeOfDay t) {
 
 // ─── Salary Bank Details Reminder Sheet ──────────────────────────────────────
 
-Future<void> showSalaryBankReminderSheet(BuildContext context, List<Employee> employees) {
-  return showModalBottomSheet<void>(
+Future<bool?> showSalaryBankReminderSheet(BuildContext context, List<Employee> employees) {
+  return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     backgroundColor: context.panel.bgCard,
     builder: (_) => _SalaryBankReminderSheet(employees: employees),
+  );
+}
+
+Future<void> showDueSalaryBankReminderDialog(
+  BuildContext context, {
+  required List<DueSalaryBankEmployee> due,
+  required int daysAfterJoining,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      final c = ctx.panel;
+      return AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.notifications_active_outlined, color: c.action, size: 20),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Salary Account Completion Reminder')),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: c.warning.withValues(alpha: c.isDark ? 0.16 : 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Salary bank details are still incomplete',
+                        style: AppFonts.panel(size: 13, weight: FontWeight.w700, color: c.textPrimary),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'These employees have reached $daysAfterJoining days from their joining date and still need '
+                        'to submit their salary account details.',
+                        style: AppFonts.panel(size: 12, color: c.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final item in due)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: PanelCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.employee.fullName,
+                                  style: AppFonts.panel(size: 13, weight: FontWeight.w700, color: c.textPrimary),
+                                ),
+                              ),
+                              Text(
+                                item.employee.employeeId,
+                                style: AppFonts.mono(size: 11.5, color: empOrange),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Joined ${Fmt.date(item.joinDate)} • ${item.daysSinceJoining} day(s) ago',
+                            style: AppFonts.panel(size: 11.5, color: c.textMuted),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: [for (final f in item.missing) EmpTag(f, color: empAmber)],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: c.action, foregroundColor: Colors.white),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -222,7 +366,7 @@ class _SalaryBankReminderSheetState extends State<_SalaryBankReminderSheet> {
     await next.save();
     if (!mounted) return;
     showSnack(context, 'Salary bank reminder schedule saved.');
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(true);
   }
 
   Future<void> _disable() async {
@@ -282,7 +426,8 @@ class _SalaryBankReminderSheetState extends State<_SalaryBankReminderSheet> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Choose when to remind after an employee joins if salary bank details remain incomplete.',
+                            'Choose when to remind after an employee joins. A popup appears only if salary bank details '
+                            'are still incomplete. This reminder runs while the Employees page is open.',
                             style: AppFonts.panel(size: 12, color: c.textSecondary),
                           ),
                         ],
@@ -329,13 +474,16 @@ class _SalaryBankReminderSheetState extends State<_SalaryBankReminderSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        if (_schedule.enabled)
-                          OutlinedButton(onPressed: _disable, child: const Text('Disable')),
-                        const Spacer(),
+                        OutlinedButton(
+                          onPressed: _schedule.enabled ? _disable : null,
+                          child: const Text('Disable Reminder'),
+                        ),
                         OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-                        const SizedBox(width: 8),
                         FilledButton(
                           onPressed: _save,
                           style: FilledButton.styleFrom(backgroundColor: c.action, foregroundColor: Colors.white),
@@ -365,14 +513,24 @@ class _SalaryBankReminderSheetState extends State<_SalaryBankReminderSheet> {
                                 Row(
                                   children: [
                                     Expanded(
-                                      child: Text(
-                                        item.employee.fullName,
-                                        style: AppFonts.panel(size: 13, weight: FontWeight.w700, color: c.textPrimary),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.employee.fullName,
+                                            style: AppFonts.panel(size: 13, weight: FontWeight.w700, color: c.textPrimary),
+                                          ),
+                                          if (item.employee.employeeId.isNotEmpty)
+                                            Text(
+                                              item.employee.employeeId,
+                                              style: AppFonts.mono(size: 11, color: empOrange),
+                                            ),
+                                        ],
                                       ),
                                     ),
                                     Text(
-                                      item.employee.employeeId,
-                                      style: AppFonts.mono(size: 11.5, color: empOrange),
+                                      item.employee.employmentStatus.isEmpty ? 'Active' : item.employee.employmentStatus,
+                                      style: AppFonts.panel(size: 12, weight: FontWeight.w600, color: c.textSecondary),
                                     ),
                                   ],
                                 ),

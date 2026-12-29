@@ -14,9 +14,37 @@ import '../../../widgets/motion.dart';
 import '../widgets/panel_form.dart';
 import '../widgets/staff_widgets.dart';
 
+bool isOtpNotification(AppNotification n) {
+  final approvalType = str(asJson(n.raw['approval']), const ['type']);
+  return approvalType == 'idle_lock_otp' || n.recordType == 'idlelockotp' || n.action == 'otp';
+}
+
+bool isCreditNotification(AppNotification n) {
+  final approvalType = str(asJson(n.raw['approval']), const ['type']);
+  return approvalType == 'customer_available_credit' ||
+      approvalType == 'rfq_credit_approval' ||
+      n.action == 'credit_change_requested' ||
+      n.action == 'rfq_credit_approval_requested';
+}
+
+({String message, String? otp}) splitIdleOtpMessage(AppNotification n) {
+  final rawMsg = n.message;
+  if (!isOtpNotification(n)) return (message: rawMsg, otp: null);
+  final approval = asJson(n.raw['approval']);
+  var otp = str(approval, const ['otp']).trim();
+  if (otp.isEmpty) {
+    final m = RegExp(r'Unlock OTP:\s*(\d+)', caseSensitive: false).firstMatch(rawMsg);
+    otp = m?.group(1) ?? '';
+  }
+  if (otp.isEmpty) return (message: rawMsg, otp: null);
+  final cleaned = rawMsg.replaceAll(RegExp(r'\s*Unlock OTP:\s*\d+\.?', caseSensitive: false), '').trim();
+  return (message: cleaned, otp: otp);
+}
+
 /// Notification centre — the deployed web page: Total / Unread / Read /
-/// Pending figures, search + Category + Status filters, Mark All Read,
-/// Clear All, per-row delete, admin credit approvals and View Lead / RFQ.
+/// Pending figures, Notifications / OTP Requests / Credit Requests tabs,
+/// search + Category + Status filters, Mark All Read, Clear All, per-row delete,
+/// admin approvals and View Lead / RFQ.
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -54,6 +82,7 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   final _items = <AppNotification>[];
   final _scroll = ScrollController();
+  String _tab = 'general';
   String _search = '';
   String? _category;
 
@@ -63,6 +92,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   int _totalPages = 1;
   int _total = 0;
   int _unread = 0;
+  int _pendingOtpCount = 0;
+  int _pendingCreditCount = 0;
   bool _loading = false;
   bool _counted = false;
   Object? _error;
@@ -72,7 +103,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   int _generation = 0;
 
   StaffRepository get _repo => context.read<StaffRepository>();
-  bool get _filtered => _search.isNotEmpty || _category != null || _read != null;
+  bool get _filtered => _search.isNotEmpty || (_tab == 'general' && _category != null) || _read != null;
+  bool get _isSuperAdmin => staffPermissions(context, listen: false).isSuperAdmin;
+  bool get _canResolveCredit {
+    final user = context.read<AuthController>().user;
+    if (user == null) return false;
+    if (_isSuperAdmin) return true;
+    final role = str(user.raw, const ['roleName', 'role.name', 'role'], user.roleName);
+    return role.toLowerCase().replaceAll(RegExp(r'[\s_-]'), '').contains('admin');
+  }
+
+  List<AppNotification> get _visibleItems => switch (_tab) {
+    'otp' => [for (final n in _items) if (isOtpNotification(n)) n],
+    'credit' => [for (final n in _items) if (isCreditNotification(n)) n],
+    _ => [for (final n in _items) if (!isOtpNotification(n) && !isCreditNotification(n)) n],
+  };
 
   @override
   void initState() {
@@ -95,7 +140,36 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _page = 0;
     _totalPages = 1;
     _error = null;
-    await Future.wait([_load(force: true), _refreshUnread()]);
+    await Future.wait([_load(force: true), _refreshUnread(), _refreshTabCounts()]);
+  }
+
+  Future<void> _refreshTabCounts() async {
+    if (!mounted) return;
+    final isSuper = _isSuperAdmin;
+    final canCredit = _canResolveCredit;
+    if (!isSuper && !canCredit) return;
+    try {
+      final results = await Future.wait([
+        if (isSuper) _repo.notifications(page: 1, limit: 50, category: 'security'),
+        if (canCredit) _repo.notifications(page: 1, limit: 100),
+      ]);
+      if (!mounted) return;
+      var idx = 0;
+      var otpCount = _pendingOtpCount;
+      var creditCount = _pendingCreditCount;
+      if (isSuper) {
+        final otpItems = results[idx++].items;
+        otpCount = otpItems.where((n) => isOtpNotification(n) && str(asJson(n.raw['approval']), const ['status']) == 'pending').length;
+      }
+      if (canCredit) {
+        final creditItems = results[idx].items;
+        creditCount = creditItems.where((n) => isCreditNotification(n) && str(asJson(n.raw['approval']), const ['status']) == 'pending').length;
+      }
+      setState(() {
+        _pendingOtpCount = otpCount;
+        _pendingCreditCount = creditCount;
+      });
+    } catch (_) {}
   }
 
   /// GET /notifications/unread-count — the Unread and Pending figures.
@@ -118,19 +192,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final generation = _generation;
     setState(() => _loading = true);
     try {
-      final next = _page + 1;
-      // The web page asks for pages of 10 ($5).
+      final next = _tab == 'credit' ? 1 : _page + 1;
+      // The web page asks for pages of 10 (and 100 for Credit Requests tab).
       final res = await _repo.notifications(
         page: next,
-        limit: 10,
+        limit: _tab == 'credit' ? 100 : 10,
         search: _search,
-        category: _category,
+        category: _tab == 'otp' ? 'security' : (_tab == 'general' ? _category : null),
         read: _read == null ? null : _read == 'true',
       );
       if (!mounted || generation != _generation) return;
       setState(() {
         _page = next;
-        _totalPages = res.totalPages < 1 ? 1 : res.totalPages;
+        _totalPages = _tab == 'credit' ? 1 : (res.totalPages < 1 ? 1 : res.totalPages);
         _total = res.total;
         _items.addAll(res.items);
         _error = null;
@@ -320,6 +394,10 @@ flexibleSpace: const AppBarSkyline(),
             ],
           ),
           const SizedBox(height: 10),
+          if (staffPermissions(context).isSuperAdmin || _isAdmin) ...[
+            _tabStrip(c),
+            const SizedBox(height: 10),
+          ],
           PanelSearchField(
             hint: 'Search notifications…',
             onChanged: (v) => _setFilter(() => _search = v),
@@ -327,18 +405,20 @@ flexibleSpace: const AppBarSkyline(),
           const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(
-                child: _FilterMenu(
-                  icon: Icons.filter_list_rounded,
-                  placeholder: 'Category',
-                  value: _category,
-                  options: NotificationsScreen.categories,
-                  // The same icon and colour as the category's notifications.
-                  look: (k) => (_categoryIcon(k), _categoryColor(k)),
-                  onChanged: (v) => _setFilter(() => _category = v),
+              if (_tab == 'general') ...[
+                Expanded(
+                  child: _FilterMenu(
+                    icon: Icons.filter_list_rounded,
+                    placeholder: 'Category',
+                    value: _category,
+                    options: NotificationsScreen.categories,
+                    // The same icon and colour as the category's notifications.
+                    look: (k) => (_categoryIcon(k), _categoryColor(k)),
+                    onChanged: (v) => _setFilter(() => _category = v),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: _FilterMenu(
                   icon: Icons.mark_email_read_outlined,
@@ -354,6 +434,70 @@ flexibleSpace: const AppBarSkyline(),
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabStrip(PanelColors c) {
+    final isSuper = staffPermissions(context).isSuperAdmin;
+    final canCredit = _isAdmin;
+    final tabs = <(String key, String label, IconData icon, int count)>[
+      ('general', 'Notifications', Icons.notifications_none_rounded, 0),
+      if (isSuper) ('otp', 'OTP Requests', Icons.verified_user_outlined, _pendingOtpCount),
+      if (canCredit) ('credit', 'Credit Requests', Icons.attach_money_rounded, _pendingCreditCount),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final t in tabs) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () {
+                if (_tab == t.$1) return;
+                _setFilter(() {
+                  _tab = t.$1;
+                  if (_tab != 'general') _category = null;
+                });
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: _tab == t.$1 ? c.action.withValues(alpha: 0.1) : c.bgCard,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _tab == t.$1 ? c.action : c.borderSubtle, width: _tab == t.$1 ? 1.4 : 1),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(t.$3, size: 16, color: _tab == t.$1 ? c.action : c.textSecondary),
+                    const SizedBox(width: 6),
+                    Text(
+                      t.$2,
+                      style: AppFonts.panel(
+                        size: 13,
+                        weight: _tab == t.$1 ? FontWeight.w700 : FontWeight.w600,
+                        color: _tab == t.$1 ? c.action : c.textPrimary,
+                      ),
+                    ),
+                    if (t.$4 > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(color: c.action, borderRadius: BorderRadius.circular(99)),
+                        child: Text(
+                          '${t.$4}',
+                          style: AppFonts.panel(size: 10.5, weight: FontWeight.w700, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
         ],
       ),
     );
@@ -404,30 +548,48 @@ flexibleSpace: const AppBarSkyline(),
         ),
       ];
     }
+    final visible = _visibleItems;
+    if (_items.isNotEmpty && visible.isEmpty && !_loading) {
+      return [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 60),
+            child: MessageView(
+              icon: Icons.notifications_off_outlined,
+              title: _tab == 'otp'
+                  ? 'No OTP requests'
+                  : (_tab == 'credit' ? 'No credit requests' : 'No matching notifications'),
+              message: _filtered ? 'Try clearing filters' : "You're all caught up!",
+            ),
+          ),
+        ),
+      ];
+    }
     final more = _page < _totalPages;
     return [
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 28),
         sliver: SliverList.separated(
-          itemCount: _items.length + (more ? 1 : 0),
+          itemCount: visible.length + (more ? 1 : 0),
           separatorBuilder: (_, _) => const SizedBox(height: 8),
           itemBuilder: (context, i) {
-            if (i >= _items.length) {
+            if (i >= visible.length) {
               return const Padding(
                 padding: EdgeInsets.all(16),
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
               );
             }
-            return _tile(c, i);
+            return _tile(c, visible[i]);
           },
         ),
       ),
     ];
   }
 
-  Widget _tile(PanelColors c, int i) {
-    final n = _items[i];
+  Widget _tile(PanelColors c, AppNotification n) {
+    final i = _items.indexWhere((x) => x.id == n.id);
     final raw = n.raw;
+    final otpSplit = splitIdleOtpMessage(n);
     final color = _categoryColor(n.category);
     final approval = asJson(raw['approval']);
     final approvalType = str(approval, const ['type']);
@@ -500,7 +662,7 @@ flexibleSpace: const AppBarSkyline(),
                             color: actionTag?.$2 ?? const Color(0xFF64748B),
                             dense: true,
                           ),
-                        if ((approvalType == 'customer_available_credit' || isIdleOtp) &&
+                        if ((isCredit || isIdleOtp) &&
                             approvalStatus.isNotEmpty &&
                             approvalStatus != 'pending')
                           Pill(
@@ -516,13 +678,33 @@ flexibleSpace: const AppBarSkyline(),
                         if (n.category.isNotEmpty) Pill(n.category, color: const Color(0xFF64748B), dense: true),
                       ],
                     ),
-                    if (n.message.isNotEmpty) ...[
+                    if (otpSplit.message.isNotEmpty || otpSplit.otp != null) ...[
                       const SizedBox(height: 4),
-                      Text(
-                        n.message,
-                        maxLines: 4,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppFonts.panel(size: 12.5, color: c.textSecondary, height: 1.35),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (otpSplit.message.isNotEmpty)
+                            Text(
+                              otpSplit.message,
+                              maxLines: 4,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppFonts.panel(size: 12.5, color: c.textSecondary, height: 1.35),
+                            ),
+                          if (otpSplit.otp != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: c.action,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'Unlock OTP: ${otpSplit.otp}',
+                                style: AppFonts.mono(size: 12, weight: FontWeight.w700, color: Colors.white),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                     const SizedBox(height: 4),

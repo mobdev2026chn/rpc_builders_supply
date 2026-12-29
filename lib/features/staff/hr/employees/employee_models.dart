@@ -17,9 +17,10 @@ import '../hr_repository.dart';
 
 const employeeGenders = ['Male', 'Female', 'Other'];
 const employeeBloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-const employeeMaritalStatuses = ['Single', 'Married', 'Divorced', 'Widowed'];
+const employeeMaritalStatuses = ['Single', 'Married'];
 const employeeTypes = ['Full-Time', 'Part-Time', 'Contract', 'Intern', 'Probation'];
-const employmentStatuses = ['Active', 'Probation', 'On Leave', 'Inactive', 'Resigned', 'Terminated'];
+const employmentStatuses = ['Active', 'Inactive', 'Resigned', 'Terminated'];
+const salaryDeductionModes = ['Percentage', 'Amount'];
 const employeeQualifications = [
   '10th / SSLC',
   '12th / HSC',
@@ -453,7 +454,11 @@ Json newEmployeeFormValues({String employeeId = '', Json? candidate, DateTime? t
     'country': 'India',
     'state': 'Tamil Nadu',
     'salaryType': 'Monthly',
-    'employmentStatus': candidate != null ? 'Probation' : 'Active',
+    'providentFundMode': 'Percentage',
+    'providentFund': 0,
+    'employeeStateInsuranceMode': 'Percentage',
+    'employeeStateInsurance': 0,
+    'employmentStatus': 'Active',
     'experienceType': candidate != null && years > 0 ? 'Experienced' : 'Fresher',
     'totalExperienceYears': candidate != null && years > 0 ? years : 0,
     'totalExperienceMonths': 0,
@@ -510,6 +515,15 @@ Json employeeFormValues(Json e) {
     'designation': _opt(e, 'designation'),
     'salaryType': str(e, const ['salaryType'], 'Monthly'),
     'salaryAmount': numOrNull(e, const ['salaryAmount', 'basicSalary', 'salary']),
+    'providentFundMode': salaryDeductionModes.contains(str(e, const ['providentFundMode']))
+        ? str(e, const ['providentFundMode'])
+        : 'Percentage',
+    'providentFund': numOrNull(e, const ['providentFund']) ?? 0,
+    'employeeStateInsuranceMode': salaryDeductionModes.contains(str(e, const ['employeeStateInsuranceMode']))
+        ? str(e, const ['employeeStateInsuranceMode'])
+        : 'Percentage',
+    'employeeStateInsurance': numOrNull(e, const ['employeeStateInsurance']) ?? 0,
+    'incentiveTemplateId': _opt(e, 'incentiveTemplateId'),
     'reportingManager': _opt(e, 'reportingManager'),
     'dateOfJoining': parseWebDay(e['dateOfJoining']),
     'employmentStatus': str(e, const ['employmentStatus'], 'Active'),
@@ -592,16 +606,133 @@ const employeeDocumentKeys = [
   'insuranceDocument',
 ];
 
-/// `handleSubmit`'s check that Aadhaar, PAN and every other document have an
-/// uploaded (http) file.
+/// `handleSubmit`'s check that Aadhaar, PAN, Resume, Offer Letter, every
+/// education certificate, and (when Experienced) every experience certificate
+/// have an uploaded http(s) file — matching Web `AddEmployee.jsx` & Backend
+/// `employee.validator.js`.
 bool hasRequiredEmployeeDocuments(Json values) {
   EmpFile? f(dynamic v) => v is EmpFile ? v : null;
-  final required = [
+  final required = <EmpFile?>[
     f(values['aadhaarDocument']),
     f(values['panDocument']),
-    for (final d in asJsonList(values['otherDocuments'])) f(d['documentFile']),
+    f(values['resume']),
+    f(values['offerLetter']),
+    for (final edu in asJsonList(values['educations'])) f(edu['certificate']),
+    if (values['experienceType'] == 'Experienced')
+      for (final exp in asJsonList(values['experiences'])) f(exp['experienceCertificate']),
   ];
   return required.every((x) => x?.toMeta() != null);
+}
+
+/// Web `completionPercent` from `AddEmployee.jsx` (`profileCompletion`).
+int computeEmployeeCompletionPercent(Json values, {String photoUrl = ''}) {
+  bool hasVal(dynamic v) {
+    if (v == null) return false;
+    if (v is String) return v.trim().isNotEmpty;
+    if (v is num) return !v.isNaN;
+    if (v is DateTime) return true;
+    if (v is List) return v.isNotEmpty;
+    if (v is Map) return v.isNotEmpty;
+    if (v is EmpFile) return v.toMeta() != null || v.url.isNotEmpty;
+    return true;
+  }
+
+  bool hasFile(dynamic v) {
+    if (v is EmpFile) return v.toMeta() != null || v.url.isNotEmpty;
+    if (v is List) return v.isNotEmpty;
+    return false;
+  }
+
+  final checks = <bool>[
+    hasVal(values['employeeId']),
+    hasVal(photoUrl),
+    hasVal(values['firstName']),
+    hasVal(values['lastName']),
+    hasVal(values['gender']),
+    hasVal(values['dateOfBirth']),
+    hasVal(values['bloodGroup']),
+    hasVal(values['mobileNumber']),
+    hasVal(values['alternateMobileNumber']),
+    hasVal(values['emailAddress']),
+    hasVal(values['maritalStatus']),
+    hasVal(values['emergencyContactName']),
+    hasVal(values['emergencyContactNumber']),
+    hasVal(values['addressLine1']),
+    hasVal(values['addressLine2']),
+    hasVal(values['country']),
+    hasVal(values['state']),
+    hasVal(values['district']),
+    hasVal(values['city']),
+    hasVal(values['pincode']),
+    hasVal(values['employeeType']),
+    hasVal(values['designation']),
+    hasVal(values['role']),
+    hasVal(values['salaryType']),
+    hasVal(values['salaryAmount']),
+    hasVal(values['providentFund']),
+    hasVal(values['employeeStateInsurance']),
+    hasVal(values['incentiveTemplateId']),
+    hasVal(values['dateOfJoining']),
+    hasVal(values['employmentStatus']),
+    hasVal(values['branch']),
+    hasVal(values['workShift']),
+    hasVal(values['probationPeriod']),
+    hasVal(values['confirmationDate']),
+    hasVal(values['employeeSource']),
+    hasVal(values['experienceType']),
+    hasVal(values['personalAccountHolderName']),
+    hasVal(values['personalBankName']),
+    hasVal(values['personalAccountNumber']),
+    hasVal(values['personalConfirmAccountNumber']),
+    hasVal(values['personalIfscCode']),
+    hasVal(values['personalBranchName']),
+    hasVal(values['personalUpiId']),
+    hasVal(values['accountHolderName']),
+    hasVal(values['bankName']),
+    hasVal(values['accountNumber']),
+    hasVal(values['confirmAccountNumber']),
+    hasVal(values['ifscCode']),
+    hasVal(values['branchName']),
+    hasVal(values['upiId']),
+    hasVal(values['aadhaarNumber']),
+    hasVal(values['panNumber']),
+    hasFile(values['insuranceDocument']),
+    hasFile(values['aadhaarDocument']),
+    hasFile(values['panDocument']),
+    hasFile(values['resume']),
+    hasFile(values['offerLetter']),
+    hasFile(values['appointmentLetter']),
+  ];
+
+  final source = values['employeeSource'];
+  if (source == 'Referral') {
+    checks.addAll([hasVal(values['referralPersonName']), hasVal(values['referralPhoneNumber'])]);
+  } else if (source == 'Social Media') {
+    checks.add(hasVal(values['socialMediaPlatform']));
+  }
+
+  if (values['experienceType'] == 'Experienced') {
+    final firstExp = asJsonList(values['experiences']).firstOrNull ?? const <String, dynamic>{};
+    checks.addAll([
+      hasVal(values['totalExperienceYears']),
+      hasVal(values['totalExperienceMonths']),
+      hasVal(firstExp['previousCompanyName'] ?? firstExp['companyName']),
+      hasVal(firstExp['previousDesignation'] ?? firstExp['designation']),
+      hasVal(firstExp['employmentStartDate']),
+      hasVal(firstExp['employmentEndDate']),
+    ]);
+  }
+
+  final firstEdu = asJsonList(values['educations']).firstOrNull ?? const <String, dynamic>{};
+  checks.addAll([
+    hasVal(firstEdu['qualification']),
+    hasVal(firstEdu['courseName'] ?? firstEdu['courseOrDegree']),
+    hasVal(firstEdu['institutionName'] ?? firstEdu['institution']),
+    hasVal(firstEdu['yearOfPassing']),
+  ]);
+
+  final filled = checks.where((x) => x).length;
+  return checks.isEmpty ? 0 : (filled * 100 / checks.length).round();
 }
 
 Json _withoutNulls(Json m) => {
@@ -624,6 +755,17 @@ Json buildEmployeePayload(
     out['salaryAmount'] = amount;
     out['basicSalary'] = amount;
     out['salary'] = amount;
+  }
+  out['profileCompletion'] = values['profileCompletion'] ?? computeEmployeeCompletionPercent(values, photoUrl: photoUrl);
+  if (values['salaryType'] == 'Hourly') {
+    out['providentFund'] = 0;
+    out['employeeStateInsurance'] = 0;
+    out.remove('incentiveTemplateId');
+  } else {
+    out['providentFundMode'] = str(values, const ['providentFundMode'], 'Percentage');
+    out['providentFund'] = values['providentFund'] is num ? values['providentFund'] : 0;
+    out['employeeStateInsuranceMode'] = str(values, const ['employeeStateInsuranceMode'], 'Percentage');
+    out['employeeStateInsurance'] = values['employeeStateInsurance'] is num ? values['employeeStateInsurance'] : 0;
   }
   final branch = '${values['branch'] ?? ''}';
   out['workLocation'] = branch.isNotEmpty ? branch : existingWorkLocation;
@@ -752,6 +894,26 @@ List<String> roleOptionsFor(List<Json> roles, String? designation, String? exist
     names.add(existingRole);
   }
   return names;
+}
+
+/// `incentiveTemplates` dropdown options:
+/// `${incentiveId} — ${templateName || incentiveId} (${incentiveType || 'Incentive'} · ${calculationPeriod || '45 Days'})`.
+List<(String, String)> incentiveTemplateOptions(List<Json> incentives, String? existingId) {
+  final out = <(String, String)>[];
+  final seen = <String>{};
+  for (final inc in incentives) {
+    final value = str(inc, const ['incentiveId', 'id', '_id']);
+    if (value.isEmpty || !seen.add(value)) continue;
+    final idPart = str(inc, const ['incentiveId'], value);
+    final namePart = str(inc, const ['templateName'], idPart);
+    final typePart = str(inc, const ['incentiveType'], 'Incentive');
+    final periodPart = str(inc, const ['calculationPeriod'], '45 Days');
+    out.add(('$idPart — $namePart ($typePart · $periodPart)', value));
+  }
+  if (existingId != null && existingId.isNotEmpty && !seen.contains(existingId)) {
+    out.add((existingId, existingId));
+  }
+  return out;
 }
 
 /// `reportingManagerOptions`: every other employee as

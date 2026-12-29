@@ -403,6 +403,101 @@ String _group(num v) {
 /// ₹ amount as the web prints it (`₹${n.toLocaleString('en-IN')}`).
 String rfqRupees(Object? v) => _inr(_n(v));
 
+/// Parses an entered rupee string like `"₹ 10,000"` into a numeric value.
+num rfqParseRupees(String text) => num.tryParse(text.replaceAll(RegExp(r'[₹,\s]'), '').trim()) ?? 0;
+
+/// Formats a numeric amount like the Web `InputNumber` formatter (`"₹ 10,000"`).
+String rfqFormatRupeesInput(num v) => '₹ ${_group(v)}';
+
+/// One Account-Company split group for Tab 2 (`companySplits` in `RfqMoveToOrderModal.jsx`).
+class RfqCompanySplit {
+  const RfqCompanySplit({
+    required this.key,
+    required this.accountCompanyId,
+    required this.accountCompanyName,
+    required this.items,
+    required this.subtotal,
+  });
+
+  final String key;
+  final String accountCompanyId;
+  final String accountCompanyName;
+  final List<Json> items;
+  final num subtotal;
+}
+
+/// Groups RFQ line items by assigned Account Company, matching `RfqMoveToOrderModal.jsx`.
+List<RfqCompanySplit> rfqCompanySplits(Json rfq) {
+  final rfqItems = asJsonList(rfq['items']);
+  final hasAssigned = rfqItems.any((it) => _truthy(it['accountCompanyId']) || _truthy(it['accountCompanyName']));
+  if (!hasAssigned || rfqItems.isEmpty) return const [];
+
+  final rfqAmount = rfqValue(rfq);
+  final groups = <String, ({String compId, String label, List<Json> items, double subtotal})>{};
+  for (final it in rfqItems) {
+    final compId = _s(it['accountCompanyId']).trim();
+    final compName = _s(it['accountCompanyName']).trim();
+    final key = compId.isNotEmpty ? compId : (compName.isNotEmpty ? compName : '__unassigned__');
+    final label = compName.isNotEmpty ? compName : 'General / Unassigned';
+    final qty = _n(it['quantity']) > 0 ? _n(it['quantity']) : 1;
+    final unitPrice = _n(it['negotiatedPrice']) > 0 ? _n(it['negotiatedPrice']) : _n(it['price']);
+    final gstPct = it['gstPercent'] != null ? _n(it['gstPercent']) : 18;
+    final computedTotal = ((qty * unitPrice * (1 + gstPct / 100)) * 100).round() / 100;
+    final itemAmt = _n(it['itemTotal']) > 0 ? _n(it['itemTotal']).toDouble() : computedTotal;
+
+    final prev = groups[key];
+    if (prev == null) {
+      groups[key] = (compId: compId, label: label, items: [it], subtotal: itemAmt);
+    } else {
+      prev.items.add(it);
+      groups[key] = (
+        compId: prev.compId,
+        label: prev.label,
+        items: prev.items,
+        subtotal: ((prev.subtotal + itemAmt) * 100).round() / 100,
+      );
+    }
+  }
+
+  final rawList = groups.entries.toList();
+  final rawSum = rawList.fold<double>(0, (s, e) => s + e.value.subtotal);
+  final out = <RfqCompanySplit>[];
+  if (rfqAmount > 0 && rawSum > 0 && (rawSum - rfqAmount).abs() > 0.01) {
+    double running = 0;
+    for (var i = 0; i < rawList.length; i++) {
+      final entry = rawList[i];
+      final sub = i == rawList.length - 1
+          ? ((rfqAmount - running) > 0 ? ((rfqAmount - running) * 100).round() / 100 : 0.0)
+          : ((entry.value.subtotal / rawSum) * rfqAmount * 100).round() / 100;
+      running += sub;
+      out.add(
+        RfqCompanySplit(
+          key: entry.key,
+          accountCompanyId: entry.value.compId,
+          accountCompanyName: entry.value.label,
+          items: entry.value.items,
+          subtotal: sub,
+        ),
+      );
+    }
+  } else {
+    for (var i = 0; i < rawList.length; i++) {
+      final entry = rawList[i];
+      final sub = (rfqAmount > 0 && rawSum == 0 && rawList.length == 1) ? rfqAmount : entry.value.subtotal;
+      out.add(
+        RfqCompanySplit(
+          key: entry.key,
+          accountCompanyId: entry.value.compId,
+          accountCompanyName: entry.value.label,
+          items: entry.value.items,
+          subtotal: sub,
+        ),
+      );
+    }
+  }
+  return out;
+}
+
 /// The toast after POST /rfqs/:id/accept (`mn`); `.$2` is true for the
 /// warning variants.
 (String, bool) rfqMoveToOrderMessage(Json res, Json rfq, {required String firstMode, required bool isCustomer}) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -49,15 +51,19 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   bool _loading = false;
   DateTimeRange? _range;
   List<EmpCondition> _conditions = [];
+  Timer? _reminderTimer;
+  bool _checkingReminder = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _reminderTimer = Timer.periodic(const Duration(seconds: 30), (_) => _checkDueSalaryBankReminder());
   }
 
   @override
   void dispose() {
+    _reminderTimer?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -78,6 +84,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
         _incentives = aux[1];
         _error = null;
       });
+      unawaited(_checkDueSalaryBankReminder());
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e);
@@ -154,15 +161,49 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   }
 
   Future<void> _openSalaryBankReminder() async {
-    await showSalaryBankReminderSheet(context, _rows ?? const []);
+    final saved = await showSalaryBankReminderSheet(context, _rows ?? const []);
+    if (saved == true && mounted) {
+      unawaited(_checkDueSalaryBankReminder());
+    }
+  }
+
+  Future<void> _checkDueSalaryBankReminder() async {
+    if (!mounted || _checkingReminder) return;
+    final rows = _rows;
+    if (rows == null || rows.isEmpty) return;
+    final user = context.read<AuthController>().user ?? AppUser.signedOut(SessionType.staff);
+    if (!canManageSalaryBankReminder(user)) return;
+    _checkingReminder = true;
+    try {
+      final schedule = await SalaryBankReminderSchedule.load();
+      if (!mounted || !schedule.enabled) return;
+      final due = dueSalaryBankEmployees(rows, schedule, DateTime.now());
+      if (due.isEmpty) return;
+      final updatedKeys = <String>[
+        ...schedule.notifiedEmployeeKeys,
+        for (final d in due) d.notificationKey,
+      ];
+      await SalaryBankReminderSchedule(
+        enabled: schedule.enabled,
+        daysAfterJoining: schedule.daysAfterJoining,
+        time: schedule.time,
+        notifiedEmployeeKeys: updatedKeys,
+      ).save();
+      if (!mounted) return;
+      await showDueSalaryBankReminderDialog(
+        context,
+        due: due,
+        daysAfterJoining: schedule.daysAfterJoining,
+      );
+    } finally {
+      _checkingReminder = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = context.panel;
     final p = staffPermissions(context);
-    final user = context.watch<AuthController>().user ?? AppUser.signedOut(SessionType.staff);
-    final canReminder = canManageSalaryBankReminder(user);
     final canCreate = p.canCreate(ModuleKeys.hr, HrKeys.staff);
     final canUpdate = p.canUpdate(ModuleKeys.hr, HrKeys.staff);
     final canDelete = p.canDelete(ModuleKeys.hr, HrKeys.staff);
@@ -175,12 +216,6 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           title: const LiveTitle(Text('Employees')),
           flexibleSpace: const AppBarSkyline(),
           actions: [
-            if (canReminder && rows != null)
-              IconButton(
-                tooltip: 'Salary Bank Details Reminder',
-                icon: const Icon(Icons.notifications_none_rounded),
-                onPressed: _openSalaryBankReminder,
-              ),
             if (canCreate) IconButton(tooltip: 'Import', icon: const Icon(Icons.upload_rounded), onPressed: _import),
             ExportMenuButton(onExport: _export, enabled: rows != null),
           ],
@@ -280,7 +315,10 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Badge(
                 isLabelVisible: active,
@@ -298,13 +336,28 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                   icon: const Icon(Icons.filter_alt_outlined, size: 20),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _reset,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Reset'),
+              if (canManageSalaryBankReminder(
+                context.watch<AuthController>().user ?? AppUser.signedOut(SessionType.staff),
+              ))
+                Tooltip(
+                  message: 'Salary Bank Details Reminder',
+                  child: OutlinedButton.icon(
+                    onPressed: _openSalaryBankReminder,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: c.info,
+                      side: BorderSide(color: c.info.withValues(alpha: 0.65)),
+                      backgroundColor: c.bgCard,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    ),
+                    icon: const Icon(Icons.notifications_none_rounded, size: 18),
+                    label: const Text('Reminder'),
+                  ),
                 ),
+              OutlinedButton.icon(
+                onPressed: _reset,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Reset'),
               ),
             ],
           ),

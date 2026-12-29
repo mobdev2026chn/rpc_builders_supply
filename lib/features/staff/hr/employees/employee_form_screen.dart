@@ -165,6 +165,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   List<Employee> _employees = const [];
   Json _settings = const {};
   List<Json> _roles = const [];
+  List<Json> _incentives = const [];
 
   // ─── Form state ───────────────────────────────────────────────────────────
 
@@ -195,6 +196,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     'city',
     'pincode',
     'salaryAmount',
+    'providentFund',
+    'employeeStateInsurance',
     'probationPeriod',
     'referralPersonName',
     'referralPhoneNumber',
@@ -229,6 +232,9 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     'designation', //
     'role',
     'salaryType',
+    'providentFundMode',
+    'employeeStateInsuranceMode',
+    'incentiveTemplateId',
     'reportingManager',
     'employmentStatus',
     'branch',
@@ -283,6 +289,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     );
     final settingsF = repo.hrSettings().then<Json>((v) => v, onError: (_) => <String, dynamic>{});
     final rolesF = users.roles().then<List<Json>>((v) => [for (final r in v) r.raw], onError: (_) => <Json>[]);
+    final incentivesF = repo.incentives().then<List<Json>>((v) => v, onError: (_) => <Json>[]);
     Future<String>? nextIdF;
     if (!_isEdit) {
       nextIdF = repo.nextEmployeeId().then<String>(
@@ -312,6 +319,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     final employees = await employeesF;
     final settings = await settingsF;
     final roles = await rolesF;
+    final incentives = await incentivesF;
     final nextId = nextIdF == null ? '' : await nextIdF;
     if (!mounted) return;
     final values = existing != null
@@ -325,6 +333,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       _employees = employees ?? const [];
       _settings = settings;
       _roles = roles;
+      _incentives = incentives;
       _apply(values, existing);
       _loading = false;
     });
@@ -476,6 +485,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       for (final k in _selectKeys) k: _sel[k],
       for (final k in _dateKeys) k: _dates[k],
       'salaryAmount': _num('salaryAmount'),
+      'providentFund': _num('providentFund') ?? 0,
+      'employeeStateInsurance': _num('employeeStateInsurance') ?? 0,
       'probationPeriod': _num('probationPeriod')?.clamp(0, 36),
       if (source == 'Referral') ...{
         'referralPersonName': t('referralPersonName'),
@@ -511,6 +522,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     }
     if (_allSlots.any((s) => s.failed)) {
       showSnack(context, 'Remove or retry failed uploads before saving.');
+      return;
+    }
+    if (_photoUrl.isEmpty) {
+      showSnack(context, 'Please upload a profile photo.');
       return;
     }
     final values = _values();
@@ -622,12 +637,14 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               )
             : Form(
                 key: _form,
+                onChanged: () => setState(() {}),
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
                   children: [
+                    _completionCard(context),
                     _personal(context),
                     _address(context),
-                    _employment(context),
+                    _salary(context),
                     _experience(context),
                     _education(context),
                     _bank(context),
@@ -716,19 +733,63 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     );
   }
 
+  Widget _completionCard(BuildContext context) {
+    final c = context.panel;
+    final pct = computeEmployeeCompletionPercent(_values(), photoUrl: _photoUrl);
+    final complete = pct == 100;
+    return PanelCard(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Form Completion',
+                  style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.textSecondary),
+                ),
+              ),
+              Text(
+                '$pct/100%',
+                style: AppFonts.panel(
+                  size: 13.5,
+                  weight: FontWeight.w700,
+                  color: complete ? empGreen : c.action,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: pct / 100,
+              minHeight: 6,
+              backgroundColor: c.bgMuted,
+              valueColor: AlwaysStoppedAnimation<Color>(complete ? empGreen : c.action),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ─── 1. Personal Information ─────────────────────────────────────────────
 
   Widget _personal(BuildContext context) {
     final c = context.panel;
     final now = DateTime.now();
     final fullName = '${_t('firstName').text} ${_t('lastName').text}'.trim();
+    final source = _sel['employeeSource'];
     return _section(
       '1. Personal Information',
       'Basic identity, contact details, and emergency contact',
       Icons.person_outline_rounded,
       [
         InputDecorator(
-          decoration: const InputDecoration(labelText: 'Employee ID', prefixIcon: Icon(Icons.badge_outlined, size: 20)),
+          decoration: const InputDecoration(labelText: 'Employee ID *', prefixIcon: Icon(Icons.badge_outlined, size: 20)),
           child: Text(
             _employeeId.isEmpty ? 'Auto-generated Employee ID' : _employeeId,
             style: AppFonts.panel(
@@ -738,49 +799,58 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
             ),
           ),
         ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Profile Photo',
-              style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textSecondary),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                EmployeeAvatar(name: fullName, photo: _photoUrl, size: 40),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: OutlinedButton.icon(
-                    onPressed: _photoUploading ? null : _pickPhoto,
-                    icon: _photoUploading
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.upload_rounded, size: 18),
-                    label: Text(
-                      _photoUploading
-                          ? 'Uploading Photo'
-                          : _photoUrl.isNotEmpty
-                          ? 'Change Photo'
-                          : 'Upload Photo',
+        FormField<String>(
+          key: ValueKey('photo-$_photoUrl-$_photoUploading'),
+          initialValue: _photoUrl,
+          validator: (_) => _photoUrl.isEmpty ? 'Please upload a profile photo.' : null,
+          builder: (state) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Profile Photo *',
+                style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textSecondary),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  EmployeeAvatar(name: fullName, photo: _photoUrl, size: 40),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: OutlinedButton.icon(
+                      onPressed: _photoUploading ? null : _pickPhoto,
+                      icon: _photoUploading
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.upload_rounded, size: 18),
+                      label: Text(
+                        _photoUploading
+                            ? 'Uploading Photo'
+                            : _photoUrl.isNotEmpty
+                            ? 'Change Photo'
+                            : 'Upload Photo',
+                      ),
                     ),
                   ),
+                ],
+              ),
+              if (state.errorText != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, left: 4),
+                  child: Text(state.errorText!, style: AppFonts.panel(size: 12, color: c.danger)),
                 ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
         _Text(
           _t('firstName'),
           'First Name',
           hint: 'Enter first name',
-          required: 'Enter first name',
+          required: 'Please enter first name',
           onChanged: (_) => setState(() {}),
         ),
         _Text(
           _t('lastName'),
           'Last Name',
           hint: 'Enter last name',
-          required: 'Enter last name',
           onChanged: (_) => setState(() {}),
         ),
         _select('gender', 'Gender', employeeGenders, required: true, message: 'Select gender', hint: 'Select gender'),
@@ -792,12 +862,19 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           lastDate: DateTime(now.year, now.month, now.day),
           onChanged: (d) => setState(() => _dates['dateOfBirth'] = d),
         ),
-        _select('bloodGroup', 'Blood Group', employeeBloodGroups, hint: 'Select blood group'),
+        _select(
+          'bloodGroup',
+          'Blood Group',
+          employeeBloodGroups,
+          required: true,
+          message: 'Please select blood group',
+          hint: 'Select blood group',
+        ),
         _Text(
           _t('mobileNumber'),
           'Mobile Number',
           hint: '10-digit mobile number',
-          required: 'Enter mobile number',
+          required: 'Please enter mobile number',
           keyboard: TextInputType.phone,
           formatters: _digits(10),
           validator: (v) => mobilePattern.hasMatch(v) ? null : 'Enter valid 10-digit mobile',
@@ -806,6 +883,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           _t('alternateMobileNumber'),
           'Alternate Mobile Number',
           hint: 'Alternate mobile',
+          required: 'Please enter alternate mobile number',
           keyboard: TextInputType.phone,
           formatters: _digits(10),
           validator: (v) => mobilePattern.hasMatch(v) ? null : 'Enter valid 10-digit mobile',
@@ -814,26 +892,65 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           _t('emailAddress'),
           'Email Address',
           hint: 'employee@company.com',
-          required: 'Enter email address',
+          required: 'Please enter email address',
           keyboard: TextInputType.emailAddress,
           validator: (v) => isValidEmail(v) ? null : 'Enter a valid email',
         ),
-        _select('maritalStatus', 'Marital Status', employeeMaritalStatuses, hint: 'Select marital status'),
+        _select(
+          'maritalStatus',
+          'Marital Status',
+          employeeMaritalStatuses,
+          required: true,
+          message: 'Please select marital status',
+          hint: 'Select marital status',
+        ),
         _Text(
           _t('emergencyContactName'),
           'Emergency Contact Name',
           hint: 'Emergency contact person',
-          required: 'Enter emergency contact name',
+          required: 'Please enter emergency contact name',
         ),
         _Text(
           _t('emergencyContactNumber'),
           'Emergency Contact Number',
           hint: 'Emergency phone number',
-          required: 'Enter emergency contact number',
+          required: 'Please enter emergency contact number',
           keyboard: TextInputType.phone,
           formatters: _digits(10),
           validator: (v) => mobilePattern.hasMatch(v) ? null : 'Enter valid 10-digit number',
         ),
+        _select(
+          'employeeSource',
+          'Employee Source',
+          employeeSources,
+          required: true,
+          message: 'Please select employee source',
+          hint: 'Select employee source',
+        ),
+        if (source == 'Referral') ...[
+          _Text(
+            _t('referralPersonName'),
+            'Person Name',
+            hint: 'Referral person name',
+            required: 'Please enter referral person name',
+          ),
+          _Text(
+            _t('referralPhoneNumber'),
+            'Phone Number',
+            hint: '10-digit mobile number',
+            required: 'Please enter referral phone number',
+            keyboard: TextInputType.phone,
+            formatters: _digits(10),
+            validator: (v) => mobilePattern.hasMatch(v) ? null : 'Enter valid 10-digit number',
+          ),
+        ],
+        if (source == 'Social Media')
+          _Text(
+            _t('socialMediaPlatform'),
+            'Social Media',
+            hint: 'e.g. LinkedIn, Instagram, Naukri',
+            required: 'Please enter social media platform',
+          ),
       ],
     );
   }
@@ -847,14 +964,14 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         ? stateCitiesMap[state] ?? const <String>[]
         : const <String>[];
     return _section('2. Address Information', 'Residential address and postal details', Icons.home_outlined, [
-      _Text(_t('addressLine1'), 'Address Line 1', hint: 'Door no, street name', required: 'Enter address line 1'),
-      _Text(_t('addressLine2'), 'Address Line 2', hint: 'Area, landmark (optional)'),
+      _Text(_t('addressLine1'), 'Address Line 1', hint: 'Door no, street name', required: 'Please enter address line 1'),
+      _Text(_t('addressLine2'), 'Address Line 2', hint: 'Area, landmark'),
       _select(
         'country',
         'Country',
         employeeCountries,
         required: true,
-        message: 'Select country',
+        message: 'Please select country',
         hint: 'Select country',
         onChanged: (_) {
           _sel['state'] = null;
@@ -866,17 +983,17 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         'State',
         indianStates,
         required: true,
-        message: 'Select state',
+        message: 'Please select state',
         hint: 'Select state',
         onChanged: (_) => _sel['district'] = null,
       ),
-      _select('district', 'District', districts, required: true, message: 'Select district', hint: 'Select district'),
-      _Text(_t('city'), 'City', hint: 'Enter city', required: 'Enter city'),
+      _select('district', 'District', districts, required: true, message: 'Please select district', hint: 'Select district'),
+      _Text(_t('city'), 'City', hint: 'Enter city', required: 'Please enter city'),
       _Text(
         _t('pincode'),
         'Pincode',
         hint: '6-digit pincode',
-        required: 'Enter pincode',
+        required: 'Please enter pincode',
         keyboard: TextInputType.number,
         formatters: _digits(6),
         validator: (v) => pincodePattern.hasMatch(v) ? null : 'Pincode must be 6 digits',
@@ -884,18 +1001,67 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     ]);
   }
 
-  // ─── 3. Employment Information ───────────────────────────────────────────
+  // ─── 3. Salary Information ───────────────────────────────────────────────
 
-  Widget _employment(BuildContext context) {
+  Widget _salary(BuildContext context) {
     final c = context.panel;
     final salaryType = _sel['salaryType'];
-    final source = _sel['employeeSource'];
     final roles = roleOptionsFor(_roles, _sel['designation'], _existing?.role);
     final branches = branchOptions(asJsonList(_settings['branches']), _existing?.branch);
     final shifts = shiftOptions(formShifts(_settings), _existing?.field('workShift'));
-    final managers = reportingManagerOptions(_employees, widget.employeeId);
+    final incentiveOptions = incentiveTemplateOptions(_incentives, _sel['incentiveTemplateId']);
+    final pfMode = _sel['providentFundMode'] ?? 'Percentage';
+    final esiMode = _sel['employeeStateInsuranceMode'] ?? 'Percentage';
+
+    Widget modeValueRow({
+      required String title,
+      required String modeKey,
+      required String modeVal,
+      required String valueKey,
+      required String emptyMsg,
+    }) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$title *',
+          style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textSecondary),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: PanelDropdown<String>(
+                label: 'Type',
+                value: modeVal,
+                items: salaryDeductionModes,
+                onChanged: (x) => setState(() => _sel[modeKey] = x ?? 'Percentage'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _Text(
+                _t(valueKey),
+                modeVal == 'Percentage' ? 'Percentage (%)' : 'Amount (₹)',
+                hint: '0',
+                required: emptyMsg,
+                keyboard: const TextInputType.numberWithOptions(decimal: true),
+                formatters: _decimal,
+                validator: (v) {
+                  final n = num.tryParse(v);
+                  if (n == null || n < 0) return 'Enter 0 or more';
+                  if (modeVal == 'Percentage' && n > 100) return 'Max 100%';
+                  return null;
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
     return _section(
-      '3. Employment Information',
+      '3. Salary Information',
       'Role, designation, reporting structure, and work location',
       Icons.work_outline_rounded,
       [
@@ -904,7 +1070,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           'Employee Type',
           employeeTypes,
           required: true,
-          message: 'Select employee type',
+          message: 'Please select employee type',
           hint: 'Select employee type',
         ),
         _select(
@@ -912,23 +1078,38 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           'Designation',
           employeeDesignations,
           required: true,
-          message: 'Select designation',
+          message: 'Please select designation',
           hint: 'Select designation',
           onChanged: (_) => _sel['role'] = null,
         ),
-        _select('role', 'Role', roles, required: true, message: 'Select role', hint: 'Select role'),
-        _select('salaryType', 'Salary Type', employeeSalaryTypes, hint: 'Select salary type'),
+        _select('role', 'Role', roles, required: true, message: 'Please select role', hint: 'Select role'),
+        _select(
+          'salaryType',
+          'Salary Type',
+          employeeSalaryTypes,
+          required: true,
+          message: 'Please select salary type',
+          hint: 'Select salary type',
+          onChanged: (val) {
+            if (val == 'Hourly') {
+              _t('providentFund').text = '0';
+              _t('employeeStateInsurance').text = '0';
+              _sel['incentiveTemplateId'] = null;
+            }
+          },
+        ),
         _Text(
           _t('salaryAmount'),
           'Salary Amount',
           hint: 'Amount',
+          required: 'Please enter salary amount',
           keyboard: const TextInputType.numberWithOptions(decimal: true),
           formatters: _decimal,
           onChanged: (_) => setState(() {}),
         ),
-        if (salaryType != 'Hourly')
+        if (salaryType != 'Hourly') ...[
           InputDecorator(
-            decoration: const InputDecoration(labelText: 'Annualized Salary (LPA)'),
+            decoration: const InputDecoration(labelText: 'Annualized Salary (LPA) *'),
             isEmpty: false,
             child: Builder(
               builder: (context) {
@@ -940,11 +1121,34 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               },
             ),
           ),
-        _labelledSelect('reportingManager', 'Reporting Manager', managers, hint: 'Select reporting manager'),
+          modeValueRow(
+            title: 'Provident Fund (PF)',
+            modeKey: 'providentFundMode',
+            modeVal: pfMode,
+            valueKey: 'providentFund',
+            emptyMsg: 'Please enter PF value',
+          ),
+          modeValueRow(
+            title: 'Employee State Insurance (ESI)',
+            modeKey: 'employeeStateInsuranceMode',
+            modeVal: esiMode,
+            valueKey: 'employeeStateInsurance',
+            emptyMsg: 'Please enter ESI value',
+          ),
+          _labelledSelect(
+            'incentiveTemplateId',
+            'Incentives',
+            incentiveOptions,
+            required: true,
+            message: 'Please select incentive template',
+            hint: 'Select incentive template',
+          ),
+        ],
         _DateField(
           label: 'Date of Joining',
           value: _dates['dateOfJoining'],
-          requiredMessage: 'Select joining date',
+          requiredMessage: 'Please select date of joining',
+          enabled: _isEdit,
           onChanged: (d) => setState(() => _dates['dateOfJoining'] = d),
         ),
         _select(
@@ -952,16 +1156,23 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           'Employment Status',
           employmentStatuses,
           required: true,
-          message: 'Select status',
+          message: 'Please select employment status',
           hint: 'Select status',
         ),
-        _labelledSelect('branch', 'Branch', branches, required: true, message: 'Select branch', hint: 'Select branch'),
+        _labelledSelect(
+          'branch',
+          'Branch',
+          branches,
+          required: true,
+          message: 'Please select branch',
+          hint: 'Select branch',
+        ),
         _labelledSelect(
           'workShift',
-          'Work Shift',
+          'Attendance Shift',
           shifts,
           required: true,
-          message: 'Select work shift',
+          message: 'Please select attendance shift',
           hint: 'Select shift',
         ),
         _Text(
@@ -976,31 +1187,6 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           value: _dates['confirmationDate'],
           onChanged: (d) => setState(() => _dates['confirmationDate'] = d),
         ),
-        _select('employeeSource', 'Employee Source', employeeSources, hint: 'Select employee source'),
-        if (source == 'Referral') ...[
-          _Text(
-            _t('referralPersonName'),
-            'Person Name',
-            hint: 'Referral person name',
-            required: 'Enter referral person name',
-          ),
-          _Text(
-            _t('referralPhoneNumber'),
-            'Phone Number',
-            hint: '10-digit mobile number',
-            required: 'Enter referral phone number',
-            keyboard: TextInputType.phone,
-            formatters: _digits(10),
-            validator: (v) => mobilePattern.hasMatch(v) ? null : 'Enter valid 10-digit number',
-          ),
-        ],
-        if (source == 'Social Media')
-          _Text(
-            _t('socialMediaPlatform'),
-            'Social Media',
-            hint: 'e.g. LinkedIn, Instagram, Naukri',
-            required: 'Enter social media platform',
-          ),
       ],
     );
   }
@@ -1077,32 +1263,39 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
             })
           : null,
       children: [
-        _Text(r.company, 'Previous Company Name', hint: 'Company name', required: 'Enter company name'),
-        _Text(r.designation, 'Previous Designation', hint: 'Designation', required: 'Enter designation'),
-        _Text(r.location, 'Previous Company Location', hint: 'City / State'),
+        _Text(r.company, 'Previous Company Name', hint: 'Company name', required: 'Please enter company name'),
+        _Text(r.designation, 'Previous Designation', hint: 'Designation', required: 'Please enter designation'),
+        _Text(
+          r.location,
+          'Previous Company Location',
+          hint: 'City / State',
+          required: 'Please enter company location',
+        ),
         _Text(
           r.salary,
           'Last Drawn Salary',
           hint: 'Monthly salary',
+          required: 'Please enter last drawn salary',
           keyboard: const TextInputType.numberWithOptions(decimal: true),
           formatters: _decimal,
         ),
         _DateField(
           label: 'Employment Start Date',
           value: r.start,
-          requiredMessage: 'Select start date',
+          requiredMessage: 'Please select start date',
           onChanged: (d) => setState(() => r.start = d),
         ),
         _DateField(
           label: 'Employment End Date',
           value: r.end,
-          requiredMessage: 'Select end date',
+          requiredMessage: 'Please select end date',
           onChanged: (d) => setState(() => r.end = d),
         ),
         _UploadField(
           label: 'Experience Certificate',
           button: 'Upload Certificate',
           slot: r.certificate,
+          requiredMessage: 'Please upload experience certificate',
           onPick: () => _pickInto(r.certificate),
           onRemove: () => setState(
             () => r.certificate
@@ -1110,8 +1303,20 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               ..failed = false,
           ),
         ),
-        _Text(r.reason, 'Reason for Leaving', hint: 'Reason for leaving', maxLines: 2),
-        _Text(r.responsibilities, 'Job Responsibilities', hint: 'Key responsibilities handled', maxLines: 2),
+        _Text(
+          r.reason,
+          'Reason for Leaving',
+          hint: 'Reason for leaving',
+          required: 'Please enter reason for leaving',
+          maxLines: 2,
+        ),
+        _Text(
+          r.responsibilities,
+          'Job Responsibilities',
+          hint: 'Key responsibilities handled',
+          required: 'Please enter job responsibilities',
+          maxLines: 2,
+        ),
       ],
     );
   }
@@ -1148,31 +1353,38 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               ? employeeQualifications
               : [...employeeQualifications, q],
           required: true,
-          requiredMessage: 'Select qualification',
+          requiredMessage: 'Please select qualification',
           hint: 'Select qualification',
           onChanged: (v) => setState(() => r.qualification = v),
         ),
-        _Text(r.course, 'Course / Degree Name', hint: 'e.g. B.Com, MBA, B.E.', required: 'Enter course/degree'),
-        _Text(r.specialization, 'Specialization', hint: 'e.g. Finance, Civil'),
-        _Text(r.institution, 'Institution Name', hint: 'College / School name', required: 'Enter institution name'),
-        _Text(r.university, 'University / Board', hint: 'University or board'),
+        _Text(r.course, 'Course / Degree Name', hint: 'e.g. B.Com, MBA, B.E.', required: 'Please enter course / degree name'),
+        _Text(r.specialization, 'Specialization', hint: 'e.g. Finance, Civil', required: 'Please enter specialization'),
+        _Text(r.institution, 'Institution Name', hint: 'College / School name', required: 'Please enter institution name'),
+        _Text(r.university, 'University / Board', hint: 'University or board', required: 'Please enter university or board'),
         _YearField(
           label: 'Year of Passing',
           value: r.year,
-          requiredMessage: 'Select passing year',
+          requiredMessage: 'Please select year of passing',
           onChanged: (y) => setState(() => r.year = y),
         ),
         _Text(
           r.percentage,
           'Percentage / CGPA',
           hint: 'e.g. 82.5 or 8.4',
+          required: 'Please enter percentage / CGPA',
           keyboard: const TextInputType.numberWithOptions(decimal: true),
           formatters: _decimal,
+          validator: (v) {
+            final n = num.tryParse(v);
+            if (n == null || n < 0 || n > 100) return 'Enter 0 to 100';
+            return null;
+          },
         ),
         _UploadField(
           label: 'Certificate',
           button: 'Upload Certificate',
           slot: r.certificate,
+          requiredMessage: 'Please upload education certificate',
           onPick: () => _pickInto(r.certificate),
           onRemove: () => setState(
             () => r.certificate
@@ -1185,6 +1397,32 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   }
 
   // ─── 6. Bank Information ─────────────────────────────────────────────────
+
+  void _copyPersonalToSalaryBank() {
+    const pairs = [
+      ('personalAccountHolderName', 'accountHolderName'),
+      ('personalBankName', 'bankName'),
+      ('personalAccountNumber', 'accountNumber'),
+      ('personalConfirmAccountNumber', 'confirmAccountNumber'),
+      ('personalIfscCode', 'ifscCode'),
+      ('personalBranchName', 'branchName'),
+      ('personalUpiId', 'upiId'),
+    ];
+    final hasAny = pairs.any((p) => _t(p.$1).text.trim().isNotEmpty);
+    if (!hasAny) {
+      showSnack(context, 'Please enter Personal Account details first.');
+      return;
+    }
+    setState(() {
+      for (final (src, dst) in pairs) {
+        _t(dst).text = _t(src).text;
+      }
+      if (_t('confirmAccountNumber').text.isEmpty) {
+        _t('confirmAccountNumber').text = _t('accountNumber').text;
+      }
+    });
+    showSnack(context, 'Copied Personal Account details to Salary Account.');
+  }
 
   Widget _bank(BuildContext context) {
     final c = context.panel;
@@ -1211,8 +1449,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           hint: 'Enter personal account number',
           required: 'Enter personal account number',
           keyboard: TextInputType.number,
-          formatters: _digits(),
-          validator: (v) => v.length >= 8 ? null : 'Account number too short',
+          formatters: _digits(16),
+          validator: (v) => RegExp(r'^\d{8,16}$').hasMatch(v) ? null : 'Account number must be 8 to 16 digits',
         ),
         _Text(
           _t('personalConfirmAccountNumber'),
@@ -1220,7 +1458,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           hint: 'Re-enter personal account number',
           required: 'Confirm personal account number',
           keyboard: TextInputType.number,
-          formatters: _digits(),
+          formatters: _digits(16),
           validator: (v) => accountNumbersMatch(_t('personalAccountNumber').text.trim(), v)
               ? null
               : 'Personal account numbers do not match',
@@ -1242,7 +1480,20 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         ),
         _Text(_t('personalUpiId'), 'UPI ID', hint: 'personal@upi', required: 'Enter personal UPI ID'),
         const SizedBox(height: 4),
-        sub('Salary Account'),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            sub('Salary Account'),
+            OutlinedButton.icon(
+              onPressed: _copyPersonalToSalaryBank,
+              icon: const Icon(Icons.copy_rounded, size: 16),
+              label: const Text('Copy from Personal Account'),
+            ),
+          ],
+        ),
         _Text(_t('accountHolderName'), 'Account Holder Name', hint: 'As per salary bank passbook'),
         _Text(_t('bankName'), 'Bank Name', hint: 'e.g. HDFC Bank, SBI'),
         _Text(
@@ -1250,15 +1501,15 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           'Account Number',
           hint: 'Enter salary account number',
           keyboard: TextInputType.number,
-          formatters: _digits(),
-          validator: (v) => v.length >= 8 ? null : 'Account number too short',
+          formatters: _digits(16),
+          validator: (v) => RegExp(r'^\d{8,16}$').hasMatch(v) ? null : 'Account number must be 8 to 16 digits',
         ),
         _Text(
           _t('confirmAccountNumber'),
           'Confirm Account Number',
           hint: 'Re-enter salary account number',
           keyboard: TextInputType.number,
-          formatters: _digits(),
+          formatters: _digits(16),
           // The web runs this rule on an empty confirm too.
           validateEmpty: true,
           validator: (v) =>
@@ -1321,10 +1572,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
           validator: (v) => panPattern.hasMatch(v) ? null : 'Invalid PAN format',
         ),
         doc('insuranceDocument', 'Insurance Document', 'Upload Insurance'),
-        doc('aadhaarDocument', 'Aadhaar Document', 'Upload Aadhaar', required: 'Upload Aadhaar document'),
-        doc('panDocument', 'PAN Document', 'Upload PAN', required: 'Upload PAN document'),
-        doc('resume', 'Resume', 'Upload Resume'),
-        doc('offerLetter', 'Offer Letter', 'Upload Offer Letter'),
+        doc('aadhaarDocument', 'Aadhaar Document', 'Upload Aadhaar', required: 'Please upload Aadhaar document'),
+        doc('panDocument', 'PAN Document', 'Upload PAN', required: 'Please upload PAN document'),
+        doc('resume', 'Resume', 'Upload Resume', required: 'Please upload resume'),
+        doc('offerLetter', 'Offer Letter', 'Upload Offer Letter', required: 'Please upload offer letter'),
         doc('appointmentLetter', 'Appointment Letter', 'Upload Appointment Letter'),
       ],
     );
@@ -1352,14 +1603,12 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                 r.name,
                 'Document Title',
                 hint: 'e.g. Driving License, Relieving Letter',
-                required: 'Enter document title',
               ),
               _Text(r.number, 'Reference / ID Number', hint: 'Optional reference or ID number'),
               _UploadField(
                 label: 'Upload Document',
                 button: 'Upload File',
                 slot: r.file,
-                requiredMessage: 'Upload document file',
                 onPick: () => _pickInto(r.file),
                 onRemove: () => setState(
                   () => r.file
@@ -1452,6 +1701,7 @@ class _DateField extends StatelessWidget {
     this.requiredMessage,
     this.firstDate,
     this.lastDate,
+    this.enabled = true,
   });
 
   final String label;
@@ -1460,37 +1710,47 @@ class _DateField extends StatelessWidget {
   final String? requiredMessage;
   final DateTime? firstDate;
   final DateTime? lastDate;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final text = value == null ? '' : Fmt.date(value!);
     return FormField<DateTime>(
-      key: ValueKey('$label-$text'),
+      key: ValueKey('$label-$text-$enabled'),
       initialValue: value,
       validator: (_) => requiredMessage != null && value == null ? requiredMessage : null,
       builder: (state) => InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          final first = firstDate ?? DateTime(now.year - 60);
-          final last = lastDate ?? DateTime(now.year + 10);
-          var initial = value ?? now;
-          if (initial.isBefore(first)) initial = first;
-          if (initial.isAfter(last)) initial = last;
-          final d = await showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last);
-          if (d != null) onChanged(d);
-        },
+        onTap: !enabled
+            ? null
+            : () async {
+                final first = firstDate ?? DateTime(now.year - 60);
+                final last = lastDate ?? DateTime(now.year + 10);
+                var initial = value ?? now;
+                if (initial.isBefore(first)) initial = first;
+                if (initial.isAfter(last)) initial = last;
+                final d = await showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last);
+                if (d != null) onChanged(d);
+              },
         child: InputDecorator(
           isEmpty: text.isEmpty,
           decoration: InputDecoration(
+            enabled: enabled,
             labelText: requiredMessage != null ? '$label *' : label,
             prefixIcon: const Icon(Icons.event_outlined, size: 20),
             errorText: state.errorText,
-            suffixIcon: value != null
+            suffixIcon: enabled && value != null
                 ? IconButton(icon: const Icon(Icons.close_rounded, size: 18), onPressed: () => onChanged(null))
                 : null,
           ),
-          child: Text(text, style: AppFonts.panel(size: 14.5, color: context.panel.textPrimary)),
+          child: Text(
+            text,
+            style: AppFonts.panel(
+              size: 14.5,
+              color: enabled ? context.panel.textPrimary : context.panel.textMuted,
+            ),
+          ),
         ),
       ),
     );

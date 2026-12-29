@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -129,9 +132,30 @@ flexibleSpace: const AppBarSkyline(),
                   controller: _tabs,
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
+                  labelColor: c.action,
+                  indicatorColor: c.action,
                   tabs: [
-                    const Tab(text: '1. Credit Limit'),
-                    if (_pending) const Tab(text: '2. Payment & Move to Order'),
+                    const Tab(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.verified_user_outlined, size: 16),
+                          SizedBox(width: 6),
+                          Text('1. Credit Limit'),
+                        ],
+                      ),
+                    ),
+                    if (_pending)
+                      const Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.shopping_cart_outlined, size: 16),
+                            SizedBox(width: 6),
+                            Text('2. Payment & Move to Order'),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ],
@@ -281,13 +305,33 @@ class _CreditLimitTab extends StatefulWidget {
   State<_CreditLimitTab> createState() => _CreditLimitTabState();
 }
 
+/// Formats typed numbers as `₹ 10,000` (Indian digit grouping, matching Web `InputNumber`).
+class _RupeeInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final cleaned = newValue.text.replaceAll(RegExp(r'[^0-9.]'), '');
+    if (cleaned.isEmpty) return const TextEditingValue(text: '', selection: TextSelection.collapsed(offset: 0));
+    final dot = cleaned.indexOf('.');
+    final intPart = dot >= 0 ? cleaned.substring(0, dot) : cleaned;
+    final decPart = dot >= 0 ? '.${cleaned.substring(dot + 1).replaceAll('.', '')}' : '';
+    final n = int.tryParse(intPart.isEmpty ? '0' : intPart) ?? 0;
+    final formatted = '${rfqFormatRupeesInput(n)}$decPart';
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
 class _CreditLimitTabState extends State<_CreditLimitTab> {
-  late final _limit = TextEditingController(text: '${(widget.credit.limit > 0 ? widget.credit.limit : 0).round()}');
+  late final _limit = TextEditingController(
+    text: widget.credit.limit > 0 ? rfqFormatRupeesInput(widget.credit.limit.round()) : '',
+  );
   late final _days = TextEditingController(text: '${(widget.credit.days > 0 ? widget.credit.days : 30).round()}');
   final _note = TextEditingController();
   bool _saving = false;
 
-  num get _limitValue => num.tryParse(_limit.text.replaceAll(',', '').trim()) ?? 0;
+  num get _limitValue => rfqParseRupees(_limit.text);
   int get _daysValue => (int.tryParse(_days.text.trim()) ?? 0).clamp(0, 365);
 
   @override
@@ -377,12 +421,18 @@ class _CreditLimitTabState extends State<_CreditLimitTab> {
             icon: Icons.warning_amber_rounded,
           ),
         const SizedBox(height: 14),
-        PanelTextField(
+        Text(
+          p.limit > 0 ? 'Change credit limit to' : 'Credit limit to request',
+          style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textPrimary),
+        ),
+        const SizedBox(height: 6),
+        TextField(
           controller: _limit,
-          label: p.limit > 0 ? 'Change credit limit to (₹)' : 'Credit limit to request (₹)',
           enabled: !waiting,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [_RupeeInputFormatter()],
           onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(hintText: '₹ 0'),
         ),
         const SizedBox(height: 12),
         Text(
@@ -393,22 +443,42 @@ class _CreditLimitTabState extends State<_CreditLimitTab> {
         Wrap(
           spacing: 6,
           runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             for (final d in const [10, 20, 30, 45, 60])
               ChoiceChip(
-                label: Text('$d days'),
+                label: Text(
+                  '$d days',
+                  style: AppFonts.panel(
+                    size: 12.5,
+                    weight: FontWeight.w600,
+                    color: days == d ? Colors.white : c.textPrimary,
+                  ),
+                ),
+                showCheckmark: false,
                 selected: days == d,
+                selectedColor: c.action,
+                backgroundColor: c.bgCard,
+                side: BorderSide(color: days == d ? c.action : c.border),
                 onSelected: waiting ? null : (_) => setState(() => _days.text = '$d'),
               ),
+            SizedBox(
+              width: 112,
+              child: TextField(
+                controller: _days,
+                enabled: !waiting,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                  suffixText: 'days',
+                  suffixStyle: AppFonts.panel(size: 12, color: c.textMuted),
+                ),
+              ),
+            ),
           ],
-        ),
-        const SizedBox(height: 8),
-        PanelTextField(
-          controller: _days,
-          label: 'Days',
-          enabled: !waiting,
-          keyboardType: TextInputType.number,
-          onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 6),
         Text(
@@ -417,13 +487,15 @@ class _CreditLimitTabState extends State<_CreditLimitTab> {
           style: hint,
         ),
         const SizedBox(height: 12),
-        PanelTextField(
+        TextField(
           controller: _note,
-          label: 'Note for SuperAdmin (optional)',
           maxLines: 2,
           enabled: !waiting,
+          decoration: const InputDecoration(
+            hintText: 'Note for SuperAdmin (optional)',
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Text(
           superAdmin
               ? 'As SuperAdmin, the limit is applied straight away.'
@@ -432,7 +504,7 @@ class _CreditLimitTabState extends State<_CreditLimitTab> {
                     'out or the limit needs to change.',
           style: hint,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
         FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: c.action, minimumSize: const Size.fromHeight(48)),
           onPressed: disabled || _saving ? null : _submit,
@@ -447,7 +519,8 @@ class _CreditLimitTabState extends State<_CreditLimitTab> {
 // ─── 2. Payment & Move to Order ─────────────────────────────────────────────
 
 class _PayLine {
-  _PayLine(this.method, num amount) : amount = TextEditingController(text: amount > 0 ? _plain(amount) : '');
+  _PayLine(this.method, num amount)
+      : amount = TextEditingController(text: amount > 0 ? rfqFormatRupeesInput(_plainNum(amount)) : '');
   String method;
   String onlineMode = '';
   final TextEditingController amount;
@@ -455,9 +528,9 @@ class _PayLine {
   final remarks = TextEditingController();
   List<PickedUpload> proof = const [];
 
-  static String _plain(num v) => v % 1 == 0 ? '${v.toInt()}' : '$v';
+  static num _plainNum(num v) => v % 1 == 0 ? v.toInt() : v;
 
-  num get value => num.tryParse(amount.text.replaceAll(',', '').trim()) ?? 0;
+  num get value => rfqParseRupees(amount.text);
 
   /// `u2`: the online mode for online lines, else the method.
   String get mode => method == 'online' ? onlineMode : method;
@@ -489,6 +562,7 @@ class _PaymentTab extends StatefulWidget {
 
 class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientMixin {
   late final num _value = rfqValue(widget.rfq.raw);
+  late final List<RfqCompanySplit> _companySplits = rfqCompanySplits(widget.rfq.raw);
   late final List<_PayLine> _lines = [
     widget.credit.available > 0
         ? _PayLine(
@@ -499,30 +573,58 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
           )
         : _PayLine('cash', _value),
   ];
+  late final Map<String, List<_PayLine>> _splitLines = {
+    for (final sp in _companySplits) sp.key: [_PayLine('cash', sp.subtotal)],
+  };
+  late String _activeCompanyKey = _companySplits.isEmpty ? '' : _companySplits.first.key;
   bool _saving = false;
 
   @override
   bool get wantKeepAlive => true;
 
-  num get _entered => _lines.fold<num>(0, (s, l) => s + l.value);
-  num get _creditEntered => _lines.where((l) => l.method == 'credit').fold<num>(0, (s, l) => s + l.value);
+  bool get _hasCompanySplits => _companySplits.isNotEmpty;
+
+  num get _entered => _hasCompanySplits
+      ? _companySplits.fold<num>(
+          0,
+          (sum, sp) => sum + (_splitLines[sp.key] ?? const []).fold<num>(0, (s, l) => s + l.value),
+        )
+      : _lines.fold<num>(0, (s, l) => s + l.value);
+
+  num get _creditEntered => _hasCompanySplits
+      ? _companySplits.fold<num>(
+          0,
+          (sum, sp) =>
+              sum +
+              (_splitLines[sp.key] ?? const [])
+                  .where((l) => l.method == 'credit')
+                  .fold<num>(0, (s, l) => s + l.value),
+        )
+      : _lines.where((l) => l.method == 'credit').fold<num>(0, (s, l) => s + l.value);
 
   @override
   void dispose() {
     for (final l in _lines) {
       l.dispose();
     }
+    for (final list in _splitLines.values) {
+      for (final l in list) {
+        l.dispose();
+      }
+    }
     super.dispose();
   }
 
   /// `P`: switching a line to credit caps it at the available credit.
-  void _setMethod(_PayLine l, String method) {
+  void _setMethod(_PayLine l, String method, {num? scopeCap}) {
     final available = widget.credit.available;
     setState(() {
       if (method != l.method && method == 'credit' && available > 0) {
+        final cap = scopeCap ?? _value;
         final capped = l.value < available ? l.value : available;
-        final fallback = available < _value ? available : _value;
-        l.amount.text = _PayLine._plain(capped > 0 ? capped : fallback);
+        final fallback = available < cap ? available : cap;
+        final chosen = capped > 0 ? capped : fallback;
+        l.amount.text = chosen > 0 ? rfqFormatRupeesInput(_PayLine._plainNum(chosen)) : '';
       }
       l.method = method;
       if (method != 'online') {
@@ -533,7 +635,8 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
   }
 
   Future<void> _submit() async {
-    for (final l in _lines) {
+    final allLines = _hasCompanySplits ? [for (final list in _splitLines.values) ...list] : _lines;
+    for (final l in allLines) {
       if (l.proof.isNotEmpty && await l.proof.first.length() > 5 * 1024 * 1024) {
         if (mounted) showSnack(context, 'Payment proof must be 5 MB or smaller.');
         return;
@@ -544,19 +647,37 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
     final repo = CrmRecordsRepository.of(context);
     try {
       final payments = <Json>[];
-      for (final l in _lines) {
-        payments.add({
-          'method': l.method,
-          'mode': l.mode,
-          'amount': l.value,
-          'referenceId': l.method == 'online' ? l.reference.text.trim() : '',
-          'proof': l.proof.isEmpty ? '' : await CrmRecordsRepository.dataUrl(l.proof.first),
-          'remarks': l.remarks.text.trim(),
-        });
+      if (_hasCompanySplits) {
+        for (final sp in _companySplits) {
+          for (final l in _splitLines[sp.key] ?? const <_PayLine>[]) {
+            payments.add({
+              'method': l.method,
+              'mode': l.mode,
+              'amount': l.value,
+              'referenceId': l.method == 'online' ? l.reference.text.trim() : '',
+              'proof': l.proof.isEmpty ? '' : await CrmRecordsRepository.dataUrl(l.proof.first),
+              'remarks': l.remarks.text.trim(),
+              'accountCompanyId': sp.accountCompanyId,
+              'accountCompanyName': sp.accountCompanyName,
+            });
+          }
+        }
+      } else {
+        for (final l in _lines) {
+          payments.add({
+            'method': l.method,
+            'mode': l.mode,
+            'amount': l.value,
+            'referenceId': l.method == 'online' ? l.reference.text.trim() : '',
+            'proof': l.proof.isEmpty ? '' : await CrmRecordsRepository.dataUrl(l.proof.first),
+            'remarks': l.remarks.text.trim(),
+          });
+        }
       }
       final payment = {...payments.first, 'amount': _entered, 'payments': payments};
       final res = await repo.acceptRfq(widget.rfq.id, {'payment': payment, 'payments': payments});
       if (!mounted) return;
+      setState(() => _saving = false);
       final (message, warning) = rfqMoveToOrderMessage(
         res,
         widget.rfq.raw,
@@ -589,20 +710,56 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
     final c = context.panel;
     final p = widget.credit;
     final entered = _entered;
-    final balance = _value - entered > 0 ? _value - entered : 0;
+    final balance = math.max<num>(0, _value - entered);
     final creditUsed = _creditEntered;
     final short = creditUsed > 0 && creditUsed > p.available;
-    final over = _value > 0 && entered > _value;
-    final under = _value > 0 && entered < _value;
+    final over = _value > 0 && entered > _value + 0.5;
+    final under = _value > 0 && entered < _value - 0.5;
     final errors = [for (final l in _lines) rfqPaymentLineError(l.method, l.value, l.onlineMode, l.reference.text)];
-    final blocked = errors.any((e) => e.isNotEmpty) || over || entered <= 0 || under;
+    final splitHasErrors = _hasCompanySplits &&
+        _companySplits.any((sp) {
+          final spLines = _splitLines[sp.key] ?? const <_PayLine>[];
+          final spTotal = spLines.fold<num>(0, (s, l) => s + l.value);
+          final spLineInvalid = spLines.any(
+            (l) => rfqPaymentLineError(l.method, l.value, l.onlineMode, l.reference.text).isNotEmpty,
+          );
+          return spLineInvalid || (spTotal - sp.subtotal).abs() > 0.5;
+        });
+    final blocked = (_hasCompanySplits ? splitHasErrors : errors.any((e) => e.isNotEmpty)) ||
+        over ||
+        entered <= 0 ||
+        under;
     final hint = AppFonts.panel(size: 12, color: c.textMuted, height: 1.4);
+    const moveGreen = Color(0xFF16A34A);
+
     return Scaffold(
-      bottomNavigationBar: SubmitBar(
-        label: 'Move to Order',
-        icon: Icons.shopping_cart_checkout_rounded,
-        loading: _saving,
-        onPressed: blocked ? null : _submit,
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: c.bgCard,
+          border: Border(top: BorderSide(color: c.borderSubtle)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: moveGreen,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: _saving || blocked ? null : _submit,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
+              label: const Text('Move to Order'),
+            ),
+          ),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
@@ -658,7 +815,19 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
             ],
           ),
           const SizedBox(height: 10),
-          for (var i = 0; i < _lines.length; i++) ...[_lineCard(context, i, errors[i], short), const SizedBox(height: 10)],
+          if (_hasCompanySplits) ..._buildCompanySplitSection(context, c, moveGreen, short) else
+            for (var i = 0; i < _lines.length; i++) ...[
+              _lineCard(
+                context,
+                i: i,
+                l: _lines[i],
+                allLines: _lines,
+                error: errors[i],
+                short: short,
+                onRemove: i > 0 ? () => setState(() => _lines.removeAt(i).dispose()) : null,
+              ),
+              const SizedBox(height: 10),
+            ],
           PanelCard(
             child: Row(
               children: [
@@ -696,13 +865,14 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
                     ],
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: balance <= 0 || _lines.length >= 5
-                      ? null
-                      : () => setState(() => _lines.add(_PayLine('cash', balance))),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Pay Balance'),
-                ),
+                if (!_hasCompanySplits)
+                  OutlinedButton.icon(
+                    onPressed: balance <= 0 || _lines.length >= 5
+                        ? null
+                        : () => setState(() => _lines.add(_PayLine('cash', balance))),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Pay Balance'),
+                  ),
               ],
             ),
           ),
@@ -743,11 +913,102 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
     );
   }
 
-  Widget _lineCard(BuildContext context, int i, String error, bool short) {
+  List<Widget> _buildCompanySplitSection(BuildContext context, PanelColors c, Color moveGreen, bool short) {
+    final sp = _companySplits.firstWhere((x) => x.key == _activeCompanyKey, orElse: () => _companySplits.first);
+    final spLines = _splitLines[sp.key] ?? const <_PayLine>[];
+    final spEntered = spLines.fold<num>(0, (s, l) => s + l.value);
+    final spRemaining = math.max<double>(0, ((sp.subtotal - spEntered) * 100).round() / 100);
+    final spComplete = (spEntered - sp.subtotal).abs() <= 0.5 && spEntered > 0;
+    return [
+      _Alert(
+        'Company-wise Split Payment Required',
+        description: 'Select each Account Company below and submit full payment before moving this RFQ to Order.',
+        color: c.info,
+      ),
+      const SizedBox(height: 10),
+      Text(
+        'Select Account Company (${_companySplits.length})',
+        style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textPrimary),
+      ),
+      const SizedBox(height: 6),
+      PanelDropdown<String>(
+        label: 'Account Company',
+        value: sp.key,
+        items: [for (final comp in _companySplits) comp.key],
+        itemLabel: (k) {
+          final comp = _companySplits.firstWhere((x) => x.key == k);
+          final cLines = _splitLines[comp.key] ?? const <_PayLine>[];
+          final cEntered = cLines.fold<num>(0, (s, l) => s + l.value);
+          final cDone = (cEntered - comp.subtotal).abs() <= 0.5 && cEntered > 0;
+          return '${comp.accountCompanyName} (${rfqRupees(comp.subtotal)} • ${cDone ? 'Ready' : 'Pending'})';
+        },
+        onChanged: (v) {
+          if (v != null) setState(() => _activeCompanyKey = v);
+        },
+      ),
+      const SizedBox(height: 10),
+      PanelCard(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${sp.accountCompanyName} (${sp.items.length} item${sp.items.length > 1 ? 's' : ''})',
+                style: AppFonts.panel(size: 13, weight: FontWeight.w700, color: c.textPrimary),
+              ),
+            ),
+            Text(
+              'Paid: ${rfqRupees(spEntered)} / ${rfqRupees(sp.subtotal)}',
+              style: AppFonts.panel(size: 12.5, weight: FontWeight.w700, color: spComplete ? moveGreen : c.action),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      for (var i = 0; i < spLines.length; i++) ...[
+        _lineCard(
+          context,
+          i: i,
+          l: spLines[i],
+          allLines: spLines,
+          error: rfqPaymentLineError(spLines[i].method, spLines[i].value, spLines[i].onlineMode, spLines[i].reference.text),
+          short: short,
+          scopeCap: sp.subtotal,
+          onRemove: i > 0 ? () => setState(() => _splitLines[sp.key]!.removeAt(i).dispose()) : null,
+        ),
+        const SizedBox(height: 10),
+      ],
+      if (spRemaining > 0) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: c.action,
+              side: BorderSide(color: c.action),
+            ),
+            onPressed: () => setState(() => _splitLines[sp.key]!.add(_PayLine('cash', spRemaining))),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text('Add Balance (${rfqRupees(spRemaining)})'),
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+    ];
+  }
+
+  Widget _lineCard(
+    BuildContext context, {
+    required int i,
+    required _PayLine l,
+    required List<_PayLine> allLines,
+    required String error,
+    required bool short,
+    num? scopeCap,
+    VoidCallback? onRemove,
+  }) {
     final c = context.panel;
-    final l = _lines[i];
     final p = widget.credit;
-    final creditElsewhere = _lines.any((x) => x != l && x.method == 'credit');
+    final creditElsewhere = allLines.any((x) => x != l && x.method == 'credit');
     return PanelCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -766,10 +1027,10 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
                       : Pill('Credit Exceeded — no credit available', color: c.danger, dense: true),
                 ),
               const Spacer(),
-              if (i > 0)
+              if (onRemove != null)
                 TextButton.icon(
                   style: TextButton.styleFrom(foregroundColor: c.danger),
-                  onPressed: () => setState(() => _lines.removeAt(i).dispose()),
+                  onPressed: onRemove,
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
                   label: const Text('Remove'),
                 ),
@@ -786,7 +1047,7 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
                 if (value != 'credit' || !creditElsewhere || l.method == 'credit') value,
             ],
             itemLabel: (v) => rfqPaymentMethods.firstWhere((m) => m.$1 == v).$2,
-            onChanged: (v) => _setMethod(l, v ?? ''),
+            onChanged: (v) => _setMethod(l, v ?? '', scopeCap: scopeCap),
           ),
           if (creditElsewhere && l.method != 'credit')
             Padding(
@@ -836,11 +1097,17 @@ class _PaymentTabState extends State<_PaymentTab> with AutomaticKeepAliveClientM
             hint: l.method == 'credit' ? 'e.g. credit terms agreed with the customer' : 'Notes about this payment',
           ),
           const SizedBox(height: 10),
-          PanelTextField(
+          Text(
+            'Amount',
+            style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.textPrimary),
+          ),
+          const SizedBox(height: 6),
+          TextField(
             controller: l.amount,
-            label: 'Amount',
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [_RupeeInputFormatter()],
             onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(hintText: '₹ 0'),
           ),
           if (error.isNotEmpty && l.method.isNotEmpty && l.value > 0)
             Padding(
