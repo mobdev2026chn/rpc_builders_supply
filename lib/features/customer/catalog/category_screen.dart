@@ -185,10 +185,10 @@ class _SubCategoriesView extends StatelessWidget {
                     style: AppFonts.display(size: 22, weight: FontWeight.w700, color: WebColors.textPrimary),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    'Select a sub category below to view matching products, grades, and live wholesale quotes.',
-                    style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.4),
-                  ),
+                  // Text(
+                  //   'Select a sub category below to view matching products, grades, and live wholesale quotes.',
+                  //   style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.4),
+                  // ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,
@@ -493,13 +493,13 @@ class _ProductsViewState extends State<_ProductsView> {
                   const SizedBox(height: 4),
                   Text.rich(
                     TextSpan(
-                      text: 'Browse verified ',
+                      // text: 'Browse verified ',
                       children: [
                         TextSpan(text: d, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        const TextSpan(
-                          text: ' supplies. Click any product to inspect specifications, test reports, or request '
-                              'customized bulk wholesale quotations.',
-                        ),
+                        // const TextSpan(
+                        //   text: ' supplies. Click any product to inspect specifications, test reports, or request '
+                        //       'customized bulk wholesale quotations.',
+                        // ),
                       ],
                     ),
                     style: AppFonts.body(size: 12.5, color: WebColors.textSecondary, height: 1.4),

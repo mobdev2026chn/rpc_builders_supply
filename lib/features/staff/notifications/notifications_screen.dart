@@ -442,63 +442,90 @@ flexibleSpace: const AppBarSkyline(),
   Widget _tabStrip(PanelColors c) {
     final isSuper = staffPermissions(context).isSuperAdmin;
     final canCredit = _isAdmin;
-    final tabs = <(String key, String label, IconData icon, int count)>[
-      ('general', 'Notifications', Icons.notifications_none_rounded, 0),
-      if (isSuper) ('otp', 'OTP Requests', Icons.verified_user_outlined, _pendingOtpCount),
-      if (canCredit) ('credit', 'Credit Requests', Icons.attach_money_rounded, _pendingCreditCount),
+    final tabs = <(String key, String label, IconData icon, int count, Color? idleIconColor)>[
+      if (canCredit) ('credit', 'Credit Requests', Icons.monetization_on_outlined, _pendingCreditCount, const Color(0xFFEA580C)),
+      if (isSuper) ('otp', 'OTP Requests', Icons.verified_user_outlined, _pendingOtpCount, const Color(0xFFEA580C)),
+      ('general', 'Notifications', Icons.notifications_none_rounded, 0, null),
     ];
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final t in tabs) ...[
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () {
-                if (_tab == t.$1) return;
-                _setFilter(() {
-                  _tab = t.$1;
-                  if (_tab != 'general') _category = null;
-                });
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: _tab == t.$1 ? c.action.withValues(alpha: 0.1) : c.bgCard,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _tab == t.$1 ? c.action : c.borderSubtle, width: _tab == t.$1 ? 1.4 : 1),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(t.$3, size: 16, color: _tab == t.$1 ? c.action : c.textSecondary),
-                    const SizedBox(width: 6),
-                    Text(
-                      t.$2,
-                      style: AppFonts.panel(
-                        size: 13,
-                        weight: _tab == t.$1 ? FontWeight.w700 : FontWeight.w600,
-                        color: _tab == t.$1 ? c.action : c.textPrimary,
-                      ),
-                    ),
-                    if (t.$4 > 0) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(color: c.action, borderRadius: BorderRadius.circular(99)),
-                        child: Text(
-                          '${t.$4}',
-                          style: AppFonts.panel(size: 10.5, weight: FontWeight.w700, color: Colors.white),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+
+    Widget buildTab((String key, String label, IconData icon, int count, Color? idleIconColor) t) {
+      final active = _tab == t.$1;
+      const activeColor = Color(0xFFEA580C);
+      final iconColor = active ? activeColor : (t.$5 ?? c.textSecondary);
+      final textColor = active ? activeColor : c.textSecondary;
+      return InkWell(
+        onTap: () {
+          if (_tab == t.$1) return;
+          _setFilter(() {
+            _tab = t.$1;
+            if (_tab != 'general') _category = null;
+          });
+        },
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(4, 10, 4, 9),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: active ? activeColor : Colors.transparent,
+                width: 2.5,
               ),
             ),
-            const SizedBox(width: 8),
-          ],
-        ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(t.$3, size: 17, color: iconColor),
+              const SizedBox(width: 6),
+              Text(
+                t.$2,
+                style: AppFonts.panel(
+                  size: 13.5,
+                  weight: active ? FontWeight.w700 : FontWeight.w600,
+                  color: textColor,
+                ),
+              ),
+              if (t.$4 > 0) ...[
+                const SizedBox(width: 6),
+                Container(
+                  constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '${t.$4}',
+                    style: AppFonts.panel(size: 10.5, weight: FontWeight.w700, color: Colors.white),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.borderSubtle)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: Row(
+              mainAxisAlignment: tabs.length == 1 ? MainAxisAlignment.start : MainAxisAlignment.spaceBetween,
+              children: [
+                for (var i = 0; i < tabs.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  buildTab(tabs[i]),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -145,6 +146,7 @@ class _AssetFormSheetState extends State<AssetFormSheet> {
   late final _model = TextEditingController(text: _r?.model ?? '');
   late final _serial = TextEditingController(text: _r?.serialNumber ?? '');
   late final _cost = TextEditingController(text: _r == null ? '' : amountText(_r.purchaseCost));
+  late final _stock = TextEditingController(text: '${_r?.stockCount ?? 1}');
   late final _description = TextEditingController(text: _r?.description ?? '');
   late String? _category = _r == null || _r.assetCategory.isEmpty ? null : _r.assetCategory;
   late DateTime? _purchase = _r == null ? DateTime.now() : (dayOf(_r.purchaseDate) ?? DateTime.now());
@@ -159,7 +161,7 @@ class _AssetFormSheetState extends State<AssetFormSheet> {
 
   @override
   void dispose() {
-    for (final c in [_name, _brand, _model, _serial, _cost, _description]) {
+    for (final c in [_name, _brand, _model, _serial, _cost, _stock, _description]) {
       c.dispose();
     }
     super.dispose();
@@ -179,6 +181,7 @@ class _AssetFormSheetState extends State<AssetFormSheet> {
       warrantyExpiryDate: _warranty,
       assetCondition: _condition,
       assetStatus: _status,
+      stockCount: int.tryParse(_stock.text.trim()) ?? 1,
       imageName: _image,
       description: _description.text,
     );
@@ -260,6 +263,35 @@ class _AssetFormSheetState extends State<AssetFormSheet> {
             items: assetStatuses,
             required: true,
             onChanged: (v) => setState(() => _status = v),
+          ),
+          _gap,
+          TextFormField(
+            controller: _stock,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(6),
+            ],
+            decoration: InputDecoration(
+              labelText: 'Stock Count *',
+              hintText: 'e.g. 10',
+              helperText: _r != null && _r.allocatedCount > 0
+                  ? 'Currently allocated: ${_r.allocatedCount}'
+                  : 'Digits only (0-9)',
+            ),
+            validator: (v) {
+              final raw = (v ?? '').trim();
+              if (raw.isEmpty) return 'Enter stock count';
+              final parsed = int.tryParse(raw);
+              if (parsed == null) return 'Only numbers (0-9) are allowed';
+              final minReq = _r != null ? _r.allocatedCount : 1;
+              if (parsed < minReq) {
+                return _r != null
+                    ? 'Cannot be less than allocated count ($minReq)'
+                    : 'Stock count must be at least 1';
+              }
+              return null;
+            },
           ),
           _gap,
           SingleUploadField(
@@ -350,7 +382,7 @@ class _AcceptAllocateSheetState extends State<AcceptAllocateSheet> {
             options: [
               for (final a in widget.availableAssets)
                 (
-                  '${a.assetId} — ${a.assetName} (${a.serialNumber.isNotEmpty ? a.serialNumber : a.assetCategory})',
+                  '${a.assetId} — ${a.assetName} (${a.serialNumber.isNotEmpty ? a.serialNumber : a.assetCategory} · Avail: ${a.availableCount}/${a.stockCount})',
                   a.assetId,
                 ),
             ],

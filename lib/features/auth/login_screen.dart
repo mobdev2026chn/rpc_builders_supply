@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -347,12 +346,10 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 Expanded(
                   child: GestureDetector(
-                    onLongPress: kReleaseMode
-                        ? null
-                        : () async {
-                            await showServerSettingsSheet(context);
-                            if (mounted) setState(() {}); // refresh the server badge
-                          },
+                    onLongPress: () async {
+                      await showServerSettingsSheet(context);
+                      if (mounted) setState(() {}); // refresh the server badge
+                    },
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: FittedBox(

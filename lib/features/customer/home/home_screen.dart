@@ -854,12 +854,12 @@ class _CalculatorPromo extends StatelessWidget {
           Text('Free Material Calculator',
               style: AppFonts.display(size: 22, weight: FontWeight.w700, color: WebColors.textPrimary)),
           const SizedBox(height: 6),
-          Text(
-            '5 calculators in one — cement bags, paint litres, AAC blocks, TMT steel weight, and waterproofing. '
-            'Instant estimates, live prices, and one-tap RFQ.',
-            style: AppFonts.body(size: 13, color: WebColors.textSecondary, height: 1.5),
-          ),
-          const SizedBox(height: 10),
+          // Text(
+          //   '5 calculators in one — cement bags, paint litres, AAC blocks, TMT steel weight, and waterproofing. '
+          //   'Instant estimates, live prices, and one-tap RFQ.',
+          //   style: AppFonts.body(size: 13, color: WebColors.textSecondary, height: 1.5),
+          // ),
+          // const SizedBox(height: 10),
           Wrap(
             spacing: 6,
             runSpacing: 6,

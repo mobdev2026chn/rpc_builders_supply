@@ -1,8 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:rpc_builders_supply/core/network/api_client.dart';
+import 'package:rpc_builders_supply/core/storage/session_store.dart';
+import 'package:rpc_builders_supply/core/theme/app_theme.dart';
+import 'package:rpc_builders_supply/core/utils/json.dart';
 import 'package:rpc_builders_supply/features/staff/hr/assets/assets_models.dart';
+import 'package:rpc_builders_supply/features/staff/hr/assets/assets_screen.dart';
 import 'package:rpc_builders_supply/features/staff/hr/assets/assets_widgets.dart';
+import 'package:rpc_builders_supply/features/staff/hr/assets/employee_id_cards_tab.dart';
 import 'package:rpc_builders_supply/features/staff/hr/hr_models.dart';
+import 'package:rpc_builders_supply/features/staff/hr/hr_repository.dart';
+import 'package:rpc_builders_supply/features/staff/settings/settings_repository.dart';
+import 'package:rpc_builders_supply/state/auth_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // Pure logic of the Asset Management port (web: hrmanagement/Assets.jsx).
 
@@ -354,13 +366,25 @@ void main() {
         warrantyExpiryDate: null,
         assetCondition: 'New',
         assetStatus: 'Available',
+        stockCount: 5,
         imageName: 'pic.png',
         description: '',
       );
       expect(p['purchaseDate'], '2026-01-15');
       expect(p['purchaseCost'], 45000);
       expect(p['warrantyExpiryDate'], '');
+      expect(p['stockCount'], 5);
       expect(p['assetImage'], 'pic.png');
+
+      final allocatedAsset = HrAsset({'assetId': 'AST-008', 'assetStatus': 'Allocated'});
+      expect(allocatedAsset.stockCount, 1);
+      expect(allocatedAsset.allocatedCount, 1);
+      expect(allocatedAsset.availableCount, 0);
+      expect(allocatedAsset.isAllocatable, isFalse);
+
+      final multiAsset = HrAsset({'assetId': 'AST-009', 'assetStatus': 'Allocated', 'stockCount': 5, 'allocatedCount': 2});
+      expect(multiAsset.availableCount, 3);
+      expect(multiAsset.isAllocatable, isTrue);
       final noCategory = assetSavePayload(
         assetId: 'A',
         assetName: 'n',
@@ -491,4 +515,441 @@ void main() {
       expect(returnConditionColor('Missing'), tagError);
     });
   });
+
+  group('employee id cards models and payloads', () {
+    test('parses EmployeeIdCardRow, populated refs, QR payload, and status colors', () {
+      final card = EmployeeIdCardRow({
+        '_id': 'cid1',
+        'cardNumber': 'RPC-IDC-0001',
+        'employeeRef': {'_id': 'emp1', 'employeeId': 'EMP-1001', 'name': 'SHARMILI.N'},
+        'employeeId': 'EMP-1001',
+        'employeeName': 'SHARMILI.N',
+        'designation': 'E-COMMERCE EXECUTIVE',
+        'department': 'E-COMMERCE',
+        'branch': 'Head Office',
+        'issueDate': '2026-12-30',
+        'cardStatus': 'Active',
+        'issueType': 'First Issue',
+        'history': [
+          {'action': 'Allocated', 'date': '2026-12-30', 'performedByName': 'Super Admin', 'remarks': 'Initial card'},
+        ],
+      });
+
+      expect(card.id, 'cid1');
+      expect(card.cardNumber, 'RPC-IDC-0001');
+      expect(card.employeeRefId, 'emp1');
+      expect(card.employeeName, 'SHARMILI.N');
+      expect(card.qrPayloadJson, contains('"cardNumber":"RPC-IDC-0001"'));
+      expect(card.history.single.action, 'Allocated');
+      expect(idCardStatusColor('Active'), tagSuccess);
+      expect(idCardStatusColor('Returned'), tagProcessing);
+      expect(idCardStatusColor('Damaged'), tagWarning);
+      expect(idCardStatusColor('Lost'), tagError);
+      expect(idCardStatusColor('Deactivated'), tagDefault);
+    });
+
+    test('filters ID cards by search and status', () {
+      final rows = [
+        EmployeeIdCardRow({
+          '_id': 'c1',
+          'cardNumber': 'RPC-IDC-0001',
+          'employeeId': 'EMP-1001',
+          'employeeName': 'SHARMILI.N',
+          'branch': 'Madurai',
+          'cardStatus': 'Active',
+        }),
+        EmployeeIdCardRow({
+          '_id': 'c2',
+          'cardNumber': 'RPC-IDC-0002',
+          'employeeId': 'EMP-1002',
+          'employeeName': 'Arun Kumar',
+          'branch': 'Chennai',
+          'cardStatus': 'Returned',
+        }),
+      ];
+
+      expect(filterEmployeeIdCards(rows).length, 2);
+      expect(filterEmployeeIdCards(rows, search: 'rpc-idc-0001').single.id, 'c1');
+      expect(filterEmployeeIdCards(rows, search: 'chennai').single.id, 'c2');
+      expect(filterEmployeeIdCards(rows, status: 'Returned').single.id, 'c2');
+      expect(filterEmployeeIdCards(rows, search: 'sharmili', status: 'Returned'), isEmpty);
+    });
+
+    test('parses company branding with fallbacks', () {
+      final brand = parseCompanyBrandInfo({
+        'settings': {
+          'companyName': 'RPC BUILDERS PVT LTD',
+          'companyTagline': 'Quality Aggregates',
+          'addressLine1': '12 Main Rd',
+          'city': 'Madurai',
+          'pincode': '625001',
+          'phone': '9876543210',
+        },
+      });
+      expect(brand.companyName, 'RPC BUILDERS PVT LTD');
+      expect(brand.tagline, 'Quality Aggregates');
+      expect(brand.address, '12 Main Rd, Madurai, 625001');
+      expect(brand.phone, '9876543210');
+
+      final fallback = parseCompanyBrandInfo({});
+      expect(fallback.companyName, 'RPC BUILDER SUPPLY');
+      expect(fallback.tagline, 'Build Your Constructions');
+    });
+
+    test('builds Allocate, Update, Return and Reissue payloads', () {
+      final alloc = allocateIdCardPayload(
+        employeeRefId: 'e1',
+        issueDate: DateTime(2026, 12, 30),
+        expiryDate: DateTime(2027, 12, 30),
+        remarks: 'New joiner',
+      );
+      expect(alloc, {
+        'employeeRefId': 'e1',
+        'issueDate': '2026-12-30',
+        'expiryDate': '2027-12-30',
+        'remarks': 'New joiner',
+      });
+
+      final upd = updateIdCardPayload(expiryDate: null, remarks: 'Extended');
+      expect(upd, {'expiryDate': null, 'remarks': 'Extended'});
+
+      final retGood = returnIdCardPayload(
+        returnDate: DateTime(2026, 12, 31),
+        cardCondition: 'Good',
+        returnReason: 'Resignation',
+      );
+      expect(retGood.containsKey('fineAmount'), isFalse);
+
+      final retLost = returnIdCardPayload(
+        returnDate: DateTime(2026, 12, 31),
+        cardCondition: 'Lost',
+        returnReason: 'Misplaced',
+        fineAmount: 250,
+        recoveryMethod: 'Salary Deduction',
+      );
+      expect(retLost['fineAmount'], 250);
+      expect(retLost['recoveryMethod'], 'Salary Deduction');
+
+      final reissueRep = reissueIdCardPayload(
+        reissueReason: 'Replacement',
+        reissueDate: DateTime(2026, 12, 31),
+      );
+      expect(reissueRep.containsKey('fineAmount'), isFalse);
+
+      final reissueDamaged = reissueIdCardPayload(
+        reissueReason: 'Damaged',
+        reissueDate: DateTime(2026, 12, 31),
+        fineAmount: 150,
+        recoveryMethod: 'Direct Payment',
+      );
+      expect(reissueDamaged['fineAmount'], 150);
+      expect(reissueDamaged['recoveryMethod'], 'Direct Payment');
+    });
+  });
+
+  group('EmployeeIdCardsTab & AssetsScreen 6th tab', () {
+    setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    testWidgets('AssetsScreen displays Stock (Avail / Total), Stock Count in Add New Asset, and 6th ID Cards tab', (tester) async {
+      final repo = _FakeIdCardHrRepository();
+      await _pumpAssetsApp(tester, const AssetsScreen(), repo: repo, width: 1080);
+
+      // Asset Master shows Stock (Avail / Total) pills like web.
+      expect(find.text('Stock (Avail / Total)'), findsNWidgets(2));
+      expect(find.text('0/1 (1 out)'), findsOneWidget);
+      expect(find.text('3/3'), findsOneWidget);
+
+      // Open Add New Asset form -> shows Stock Count field defaulting to 1.
+      await tester.tap(find.text('Add Asset'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stock Count *'), findsOneWidget);
+      expect(find.text('Digits only (0-9)'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Stock Count *'))).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Employee ID Cards'), findsOneWidget);
+      await tester.ensureVisible(find.text('Employee ID Cards'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Employee ID Cards'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('RPC-IDC-0001'), findsOneWidget);
+      expect(find.text('SHARMILI.N'), findsOneWidget);
+      expect(find.text('Allocate ID Card'), findsOneWidget);
+    });
+
+    testWidgets('EmployeeIdCardsTab renders cleanly on 320px width and supports search/preview/return/reissue/allocate', (
+      tester,
+    ) async {
+      final repo = _FakeIdCardHrRepository();
+      var reloaded = 0;
+
+      await _pumpAssetsApp(
+        tester,
+        Scaffold(
+          body: EmployeeIdCardsTab(
+            cards: repo.cards.map(EmployeeIdCardRow.new).toList(),
+            employees: repo.empList,
+            companyInfo: const CompanyBrandInfo(),
+            repo: repo,
+            canCreate: true,
+            canUpdate: true,
+            onReload: () async => reloaded++,
+            onRefresh: () async {},
+          ),
+        ),
+        repo: repo,
+        width: 832, // 832 / 2.6 = 320 logical dp
+      );
+
+      expect(find.text('RPC-IDC-0001'), findsOneWidget);
+      expect(find.text('Preview'), findsOneWidget);
+
+      // Search filtering
+      await tester.enterText(find.byType(TextField), 'NO-MATCH-XYZ');
+      await tester.pump();
+      expect(find.text('No Employee ID Cards found'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump();
+      expect(find.text('RPC-IDC-0001'), findsOneWidget);
+
+      // Open CR80 Preview sheet
+      await tester.tap(find.text('Preview'));
+      await tester.pumpAndSettle();
+      expect(find.text('FRONT SIDE (PVC CR80 — 85.6 × 54 mm)'), findsOneWidget);
+      expect(find.text('BACK SIDE (VERIFICATION & DETAILS)'), findsOneWidget);
+      expect(find.text('EMPLOYEE ID'), findsOneWidget);
+      expect(find.text('CARD NO: RPC-IDC-0001'), findsOneWidget);
+      expect(find.text('Company Address'), findsOneWidget);
+      expect(find.text('Scan to Verify'), findsOneWidget);
+      expect(find.text('Save PNG'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // Open History sheet via menu
+      await tester.tap(find.byTooltip('ID Card actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Employee Card History'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Cards Issued'), findsOneWidget);
+      expect(find.textContaining('Audit Timeline'), findsOneWidget);
+      Navigator.of(tester.element(find.textContaining('Audit Timeline'))).pop();
+      await tester.pumpAndSettle();
+
+      // Return card as Lost with fine
+      await tester.tap(find.byTooltip('ID Card actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Return ID Card'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Good'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lost').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextFormField, 'Return Reason *'), 'Lost in transit');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Fine Amount (₹)'), '300');
+      await tester.tap(find.text('Confirm Return'));
+      await tester.pumpAndSettle();
+      expect(repo.lastReturnBody?['cardCondition'], 'Lost');
+      expect(repo.lastReturnBody?['fineAmount'], 300);
+      expect(reloaded, 1);
+
+      // Allocate a new card for second employee and verify preview auto-opens
+      await tester.tap(find.text('Allocate ID Card'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose active employee...').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Arun Kumar').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Allocate ID Card').last);
+      await tester.pumpAndSettle();
+      expect(repo.lastAllocateBody?['employeeRefId'], 'emp2');
+      expect(reloaded, 2);
+      expect(find.text('CARD NO: RPC-IDC-0002'), findsOneWidget);
+    });
+  });
+}
+
+class _FakeAuthController extends AuthController {
+  _FakeAuthController() : super(ApiClient(), SessionStore());
+}
+
+class _FakeSettingsRepository extends SettingsRepository {
+  _FakeSettingsRepository() : super(ApiClient());
+
+  @override
+  Future<Json> invoice() async => {'companyName': 'RPC BUILDER SUPPLY', 'tagline': 'Build Your Constructions'};
+}
+
+class _FakeIdCardHrRepository extends HrRepository {
+  _FakeIdCardHrRepository() : super(ApiClient());
+
+  Json? lastAllocateBody;
+  Json? lastUpdateBody;
+  Json? lastReturnBody;
+  Json? lastReissueBody;
+
+  final List<Json> cards = [
+    {
+      '_id': 'cid1',
+      'cardNumber': 'RPC-IDC-0001',
+      'employeeRef': 'emp1',
+      'employeeId': 'EMP-1001',
+      'employeeName': 'SHARMILI.N',
+      'designation': 'E-COMMERCE EXECUTIVE',
+      'department': 'E-COMMERCE',
+      'branch': 'E-COMMERCE',
+      'issueDate': '2026-12-30',
+      'cardStatus': 'Active',
+      'issueType': 'First Issue',
+      'history': [
+        {'action': 'Allocated', 'date': '2026-12-30', 'performedByName': 'Super Admin', 'remarks': 'Initial card'},
+      ],
+    },
+  ];
+
+  final List<Employee> empList = [
+    Employee({'_id': 'emp1', 'employeeId': 'EMP-1001', 'name': 'SHARMILI.N', 'designation': 'E-COMMERCE EXECUTIVE', 'employmentStatus': 'Active'}),
+    Employee({'_id': 'emp2', 'employeeId': 'EMP-1002', 'name': 'Arun Kumar', 'designation': 'Sales Executive', 'employmentStatus': 'Active'}),
+  ];
+
+  @override
+  Future<List<Json>> hrAssets([Map<String, dynamic>? params]) async => const [
+    {
+      '_id': 'a8',
+      'assetId': 'AST-008',
+      'assetName': 'Lenovo PC',
+      'assetCategory': 'Desktop',
+      'brand': 'Lenovo',
+      'model': 'PC',
+      'serialNumber': 'vd33r',
+      'purchaseDate': '2026-12-20',
+      'purchaseCost': 50000,
+      'assetCondition': 'New',
+      'assetStatus': 'Allocated',
+      'stockCount': 1,
+      'allocatedCount': 1,
+      'availableCount': 0,
+    },
+    {
+      '_id': 'a9',
+      'assetId': 'AST-009',
+      'assetName': 'Dell Latitude 5440',
+      'assetCategory': 'Laptop',
+      'brand': 'Dell',
+      'model': 'Latitude',
+      'serialNumber': 'DL-1',
+      'purchaseDate': '2026-12-22',
+      'purchaseCost': 68500,
+      'assetCondition': 'New',
+      'assetStatus': 'Available',
+      'stockCount': 3,
+      'allocatedCount': 0,
+      'availableCount': 3,
+    },
+  ];
+
+  @override
+  Future<List<Json>> hrAssetRequests([Map<String, dynamic>? params]) async => const [];
+
+  @override
+  Future<List<Json>> assetAllocations([Map<String, dynamic>? params]) async => const [];
+
+  @override
+  Future<List<Json>> assetReturns([Map<String, dynamic>? params]) async => const [];
+
+  @override
+  Future<List<Json>> assetDamagesFines([Map<String, dynamic>? params]) async => const [];
+
+  @override
+  Future<List<Employee>> employees([Map<String, dynamic>? params]) async => empList;
+
+  @override
+  Future<Json> hrCustomOptions() async => const {'customAssetCategories': []};
+
+  @override
+  Future<List<Json>> employeeIdCards([Map<String, dynamic>? params]) async => cards;
+
+  @override
+  Future<Json> employeeIdCardById(String id) async => {
+    'idCard': cards.first,
+    'employeeHistory': cards,
+  };
+
+  @override
+  Future<Json> allocateEmployeeIdCard(Json body) async {
+    lastAllocateBody = body;
+    return {
+      'idCard': {
+        '_id': 'cid2',
+        'cardNumber': 'RPC-IDC-0002',
+        'employeeRef': body['employeeRefId'],
+        'employeeId': 'EMP-1002',
+        'employeeName': 'Arun Kumar',
+        'designation': 'Sales Executive',
+        'issueDate': body['issueDate'],
+        'cardStatus': 'Active',
+        'issueType': 'First Issue',
+      },
+    };
+  }
+
+  @override
+  Future<Json> updateEmployeeIdCard(String id, Json body) async {
+    lastUpdateBody = body;
+    return {'idCard': cards.first};
+  }
+
+  @override
+  Future<Json> returnEmployeeIdCard(String id, Json body) async {
+    lastReturnBody = body;
+    return {'idCard': cards.first};
+  }
+
+  @override
+  Future<Json> reissueEmployeeIdCard(String id, Json body) async {
+    lastReissueBody = body;
+    return {
+      'idCard': {
+        '_id': 'cid3',
+        'cardNumber': 'RPC-IDC-0003',
+        'employeeRef': 'emp1',
+        'employeeId': 'EMP-1001',
+        'employeeName': 'SHARMILI.N',
+        'cardStatus': 'Active',
+        'issueType': 'Reissue',
+      },
+    };
+  }
+}
+
+Future<void> _pumpAssetsApp(
+  WidgetTester tester,
+  Widget home, {
+  required HrRepository repo,
+  double width = 1080,
+}) async {
+  tester.view.physicalSize = Size(width, 2800);
+  tester.view.devicePixelRatio = 2.6;
+  addTearDown(tester.view.reset);
+
+  final auth = _FakeAuthController();
+  await auth.debugSignInForTest({
+    '_id': 'u1',
+    'fullName': 'Super Admin',
+    'email': 'superadmin@rpcbuilders.com',
+    'roleName': 'SuperAdmin',
+  });
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AuthController>.value(value: auth),
+        Provider<HrRepository>.value(value: repo),
+        Provider<SettingsRepository>.value(value: _FakeSettingsRepository()),
+      ],
+      child: MaterialApp(theme: AppTheme.panel(dark: false), home: home),
+    ),
+  );
+  await tester.pumpAndSettle();
 }

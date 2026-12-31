@@ -80,8 +80,12 @@ GoRouter buildRouter(AuthController auth) {
       GoRoute(path: '/become-vendor', builder: (_, _) => const BecomeVendorScreen()),
 
       // ── Customer (website) ────────────────────────────────────────────────
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
         builder: (context, state, shell) => CustomerShell(navigationShell: shell),
+        navigatorContainerBuilder: (context, navigationShell, children) => CustomerBranchContainer(
+          currentIndex: navigationShell.currentIndex,
+          children: children,
+        ),
         branches: [
           StatefulShellBranch(routes: [
             GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),

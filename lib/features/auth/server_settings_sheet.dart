@@ -86,6 +86,21 @@ class _ServerSettingsSheetState extends State<_ServerSettingsSheet> {
               'Build default: ${AppConfig.defaultApiBaseUrl}',
               style: AppFonts.panel(size: 12, color: const Color(0xFF94A3B8)),
             ),
+            if (AppConfig.normalize(_url.text) == AppConfig.localApiBaseUrl) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFED7AA)),
+                ),
+                child: Text(
+                  'USB phone: run "adb reverse tcp:5006 tcp:5006" so localhost:5006 reaches your PC backend.',
+                  style: AppFonts.panel(size: 11.5, color: const Color(0xFF9A3412)),
+                ),
+              ),
+            ],
             const SizedBox(height: 18),
             Row(
               children: [

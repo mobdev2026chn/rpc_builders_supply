@@ -202,6 +202,14 @@ class HrRepository {
   Future<Json> recordAssetSalaryDeduction(String id, Json body) =>
       _patch('/hr/assets/damages-fines/$id/recover', body);
 
+  Future<List<Json>> employeeIdCards([Map<String, dynamic>? params]) =>
+      _list('/hr/assets/id-cards', params, const ['idCards', 'data']);
+  Future<Json> employeeIdCardById(String id) => _object('/hr/assets/id-cards/$id');
+  Future<Json> allocateEmployeeIdCard(Json body) => _post('/hr/assets/id-cards/allocate', body);
+  Future<Json> updateEmployeeIdCard(String id, Json body) => _patch('/hr/assets/id-cards/$id', body);
+  Future<Json> returnEmployeeIdCard(String id, Json body) => _patch('/hr/assets/id-cards/$id/return', body);
+  Future<Json> reissueEmployeeIdCard(String id, Json body) => _patch('/hr/assets/id-cards/$id/reissue', body);
+
   // ─── HR settings (hrsettingsapi) ────────────────────────────────────────────
 
   /// GET /hr/settings — branches, holidays, shift templates and the active

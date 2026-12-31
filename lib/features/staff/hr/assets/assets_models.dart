@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/utils/json.dart';
@@ -180,6 +182,16 @@ class HrAsset {
   String get assetStatus => _s(raw, 'assetStatus');
   String get assetImage => _s(raw, 'assetImage');
   String get description => _s(raw, 'description');
+
+  int get stockCount => (numOrNull(raw, const ['stockCount']) ?? 1).toInt();
+  int get allocatedCount =>
+      numOrNull(raw, const ['allocatedCount'])?.toInt() ??
+      ((assetStatus == 'Allocated' || assetStatus == 'Return Pending') ? 1 : 0);
+  int get availableCount =>
+      numOrNull(raw, const ['availableCount'])?.toInt() ??
+      (stockCount - allocatedCount).clamp(0, stockCount < 0 ? 0 : stockCount);
+  bool get isAllocatable =>
+      availableCount > 0 && !const ['Under Maintenance', 'Retired', 'Lost'].contains(assetStatus);
 
   /// The "Damage Status" filter: Damaged / Not Working condition or Lost.
   bool get isDamaged => assetCondition == 'Damaged' || assetCondition == 'Not Working' || assetStatus == 'Lost';
@@ -643,6 +655,7 @@ Json assetSavePayload({
   required DateTime? warrantyExpiryDate,
   required String? assetCondition,
   required String? assetStatus,
+  int stockCount = 1,
   required String imageName,
   required String description,
 }) => {
@@ -657,6 +670,7 @@ Json assetSavePayload({
   'warrantyExpiryDate': warrantyExpiryDate == null ? '' : dateKey(warrantyExpiryDate),
   'assetCondition': ?assetCondition,
   'assetStatus': ?assetStatus,
+  'stockCount': stockCount,
   'assetImage': imageName,
   'description': description,
 };
@@ -749,3 +763,211 @@ num clampInstallment(num amount, DamageFineRow r) {
 
 /// `YYYY-MM` month key of the recovery.
 String monthKey(DateTime d) => '${d.year}-${'${d.month}'.padLeft(2, '0')}';
+
+// ─── Employee ID Cards (EmployeeIdCardsTab.jsx / EmployeeIdCardModal.jsx) ────
+
+const idCardStatuses = ['Active', 'Returned', 'Damaged', 'Lost', 'Deactivated'];
+const idCardReturnConditions = ['Good', 'Damaged', 'Lost'];
+const idCardReissueReasons = ['Lost', 'Damaged', 'Replacement'];
+const idCardRecoveryMethods = ['Salary Deduction', 'Direct Payment', 'Waived'];
+
+Color idCardStatusColor(String s) => switch (s) {
+  'Active' => tagSuccess,
+  'Returned' => tagProcessing,
+  'Damaged' => tagWarning,
+  'Lost' => tagError,
+  'Deactivated' => tagDefault,
+  _ => tagDefault,
+};
+
+class CompanyBrandInfo {
+  const CompanyBrandInfo({
+    this.companyName = 'RPC BUILDER SUPPLY',
+    this.tagline = 'Build Your Constructions',
+    this.address = '',
+    this.phone = '',
+    this.email = '',
+    this.website = '',
+    this.logoUrl = '',
+  });
+
+  final String companyName;
+  final String tagline;
+  final String address;
+  final String phone;
+  final String email;
+  final String website;
+  final String logoUrl;
+}
+
+/// Parses `GET /settings/invoice` (`data.data || data.settings || data`) into branding info.
+CompanyBrandInfo parseCompanyBrandInfo(Json raw) {
+  final m = asJson(raw['data']).isNotEmpty
+      ? asJson(raw['data'])
+      : (asJson(raw['settings']).isNotEmpty ? asJson(raw['settings']) : raw);
+  final parts = [
+    str(m, const ['addressLine1', 'address']),
+    str(m, const ['city']),
+    str(m, const ['state']),
+    str(m, const ['pincode']),
+  ].where((e) => e.trim().isNotEmpty).toList();
+
+  return CompanyBrandInfo(
+    companyName: str(m, const ['companyName', 'name'], 'RPC BUILDER SUPPLY'),
+    tagline: str(m, const ['tagline', 'companyTagline'], 'Build Your Constructions'),
+    address: parts.join(', '),
+    phone: str(m, const ['phone', 'contactNumber', 'mobile']),
+    email: str(m, const ['email']),
+    website: str(m, const ['website']),
+    logoUrl: str(m, const ['logoUrl', 'logo']),
+  );
+}
+
+class EmployeeIdCardHistoryEntry {
+  EmployeeIdCardHistoryEntry(this.raw);
+  final Json raw;
+
+  String get action => str(raw, const ['action'], 'Updated');
+  DateTime? get date => dateOrNull(raw, const ['date', 'createdAt']);
+  String get remarks => str(raw, const ['remarks']);
+  String get performedByName => str(raw, const ['performedByName', 'by']);
+}
+
+class EmployeeIdCardRow {
+  EmployeeIdCardRow(this.raw);
+  final Json raw;
+
+  String get id => str(raw, const ['_id', 'id']);
+  String get cardNumber => str(raw, const ['cardNumber']);
+
+  String get employeeRefId {
+    final v = raw['employeeRef'];
+    if (v is Map) return str(asJson(v), const ['_id', 'id']);
+    return str(raw, const ['employeeRef', 'employeeRefId']);
+  }
+
+  Json get _emp => asJson(raw['employeeRef']);
+
+  String get employeeId => str(raw, const ['employeeId'], str(_emp, const ['employeeId']));
+  String get employeeName => str(raw, const ['employeeName'], str(_emp, const ['name', 'fullName']));
+  String get designation => str(raw, const ['designation'], str(_emp, const ['designation']));
+  String get department => str(raw, const ['department'], str(_emp, const ['department']));
+  String get branch => str(raw, const ['branch'], str(_emp, const ['branch', 'workLocation', 'branchName']));
+  String get employeePhoto =>
+      str(raw, const ['employeePhoto', 'employeephoto'], str(_emp, const ['employeephoto', 'employeePhoto', 'image']));
+  String get bloodGroup => str(raw, const ['bloodGroup'], str(_emp, const ['bloodGroup']));
+  String get mobileNumber => str(raw, const ['mobileNumber'], str(_emp, const ['mobileNumber', 'mobile']));
+  String get emergencyContactName =>
+      str(raw, const ['emergencyContactName'], str(_emp, const ['emergencyContactName']));
+  String get emergencyContactNumber =>
+      str(raw, const ['emergencyContactNumber'], str(_emp, const ['emergencyContactNumber']));
+
+  DateTime? get issueDate => dateOrNull(raw, const ['issueDate']);
+  DateTime? get expiryDate => dateOrNull(raw, const ['expiryDate']);
+  String get cardStatus => str(raw, const ['cardStatus', 'status'], 'Active');
+  String get issueType => str(raw, const ['issueType'], 'First Issue');
+  String get previousCardNumber => str(raw, const ['previousCardNumber']);
+  String get remarks => str(raw, const ['remarks']);
+  DateTime? get returnDate => dateOrNull(raw, const ['returnDate']);
+  String get cardCondition => str(raw, const ['cardCondition']);
+  String get returnReason => str(raw, const ['returnReason']);
+  num get fineAmount => numOr(raw, const ['fineAmount']);
+  String get recoveryMethod => str(raw, const ['recoveryMethod']);
+  String get reissueReason => str(raw, const ['reissueReason']);
+
+  List<EmployeeIdCardHistoryEntry> get history =>
+      asJsonList(raw['history']).map(EmployeeIdCardHistoryEntry.new).toList();
+
+  String get qrPayloadJson {
+    final qr = raw['qrCodeData'];
+    if (qr is String && qr.trim().isNotEmpty) return qr;
+    if (qr is Map && qr.isNotEmpty) return jsonEncode(qr);
+    return jsonEncode({
+      'cardNumber': cardNumber,
+      'employeeId': employeeId,
+      'employeeName': employeeName,
+      'branch': branch,
+      'issueDate': issueDate == null ? '' : dateKey(issueDate!),
+      'issuer': 'RPC Builder Supply',
+    });
+  }
+}
+
+/// `filteredCards` in `EmployeeIdCardsTab.jsx`.
+List<EmployeeIdCardRow> filterEmployeeIdCards(
+  List<EmployeeIdCardRow> rows, {
+  String search = '',
+  String? status,
+}) {
+  final q = search.trim().toLowerCase();
+  final st = status?.trim() ?? '';
+  return rows.where((c) {
+    if (st.isNotEmpty && c.cardStatus != st) return false;
+    return _hit(
+      '${c.cardNumber} ${c.employeeId} ${c.employeeName} ${c.branch} ${c.designation} ${c.department}',
+      q,
+    );
+  }).toList();
+}
+
+Json allocateIdCardPayload({
+  required String employeeRefId,
+  required DateTime issueDate,
+  DateTime? expiryDate,
+  String remarks = '',
+}) => {
+  'employeeRefId': employeeRefId,
+  'issueDate': dateKey(issueDate),
+  if (expiryDate != null) 'expiryDate': dateKey(expiryDate),
+  if (remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+};
+
+Json updateIdCardPayload({
+  DateTime? expiryDate,
+  String remarks = '',
+}) => {
+  'expiryDate': expiryDate == null ? null : dateKey(expiryDate),
+  'remarks': remarks.trim(),
+};
+
+Json returnIdCardPayload({
+  required DateTime returnDate,
+  required String cardCondition,
+  required String returnReason,
+  num fineAmount = 0,
+  String recoveryMethod = 'Salary Deduction',
+  String remarks = '',
+}) {
+  final needsRecovery = cardCondition == 'Damaged' || cardCondition == 'Lost';
+  return {
+    'returnDate': dateKey(returnDate),
+    'cardCondition': cardCondition,
+    'returnReason': returnReason.trim(),
+    if (needsRecovery) ...{
+      'fineAmount': fineAmount,
+      'recoveryMethod': recoveryMethod,
+    },
+    if (remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+  };
+}
+
+Json reissueIdCardPayload({
+  required String reissueReason,
+  required DateTime reissueDate,
+  DateTime? newExpiryDate,
+  num fineAmount = 0,
+  String recoveryMethod = 'Salary Deduction',
+  String remarks = '',
+}) {
+  final needsRecovery = reissueReason == 'Lost' || reissueReason == 'Damaged';
+  return {
+    'reissueReason': reissueReason,
+    'reissueDate': dateKey(reissueDate),
+    if (newExpiryDate != null) 'newExpiryDate': dateKey(newExpiryDate),
+    if (needsRecovery) ...{
+      'fineAmount': fineAmount,
+      'recoveryMethod': recoveryMethod,
+    },
+    if (remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+  };
+}

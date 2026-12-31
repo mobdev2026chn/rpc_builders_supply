@@ -52,16 +52,24 @@ void main() {
     expect(AppConfig.serverLabel, 'Dev');
     expect(AppConfig.isProduction, isFalse);
 
+    await AppConfig.save(AppConfig.localApiBaseUrl);
+    await AppConfig.load();
+    expect(AppConfig.apiBaseUrl, AppConfig.localApiBaseUrl);
+    expect(AppConfig.serverLabel, 'Local');
+    expect(AppConfig.isLocal, isTrue);
+    expect(AppConfig.isProduction, isFalse);
+
     await AppConfig.save(AppConfig.productionApiBaseUrl);
     await AppConfig.load();
     expect(AppConfig.apiBaseUrl, AppConfig.productionApiBaseUrl);
     expect(AppConfig.serverLabel, 'Production');
+    expect(AppConfig.isLocal, isFalse);
 
     await AppConfig.reset();
     expect(AppConfig.apiBaseUrl, AppConfig.productionApiBaseUrl);
   });
 
-  testWidgets('Server settings sheet switches to Dev/Production and Reset', (tester) async {
+  testWidgets('Server settings sheet switches to Local/Dev/Production and Reset', (tester) async {
     await AppConfig.save(AppConfig.devApiBaseUrl);
     await tester.pumpWidget(
       MaterialApp(
@@ -80,6 +88,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Server settings'), findsOneWidget);
 
+    await tester.tap(find.text('Local (5006) · localhost'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('adb reverse tcp:5006 tcp:5006'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(AppConfig.apiBaseUrl, AppConfig.localApiBaseUrl);
+    expect(AppConfig.serverLabel, 'Local');
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Production · rpc.askeva.io'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));

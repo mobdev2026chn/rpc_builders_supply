@@ -10,6 +10,7 @@ import '../../../../data/models/app_user.dart';
 import '../../../../state/auth_controller.dart';
 import '../../../../widgets/common.dart';
 import '../../../../widgets/motion.dart';
+import '../../settings/settings_repository.dart';
 import '../../staff_nav.dart';
 import '../../users/users_export.dart';
 import '../../widgets/staff_widgets.dart';
@@ -19,6 +20,7 @@ import '../hr_widgets.dart';
 import 'asset_forms.dart';
 import 'assets_models.dart';
 import 'assets_widgets.dart';
+import 'employee_id_cards_tab.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Asset Management (web: hrmanagement/Assets.jsx, route erp/hr/assets).
@@ -36,6 +38,7 @@ const _canDelete = true;
 
 const _tabMaster = 0;
 const _tabDamageFine = 3;
+const _tabIdCards = 5;
 
 class AssetsScreen extends StatefulWidget {
   const AssetsScreen({super.key});
@@ -45,7 +48,7 @@ class AssetsScreen extends StatefulWidget {
 }
 
 class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 5, vsync: this)..addListener(_onTab);
+  late final TabController _tabs = TabController(length: 6, vsync: this)..addListener(_onTab);
   final _search = TextEditingController();
   Timer? _poll;
 
@@ -54,8 +57,10 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
   List<AssetAllocationRow> _allocations = const [];
   List<AssetReturnRow> _returns = const [];
   List<DamageFineRow> _damages = const [];
+  List<EmployeeIdCardRow> _idCards = const [];
   List<Employee> _employees = const [];
   List<String> _dbCategories = const [];
+  CompanyBrandInfo _companyInfo = const CompanyBrandInfo();
   final List<String> _sessionCategories = [];
   Object? _error;
   bool _loading = false;
@@ -119,6 +124,7 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
       guard(repo.assetAllocations()),
       guard(repo.assetReturns()),
       guard(repo.assetDamagesFines()),
+      guard(repo.employeeIdCards()),
     ]);
     await lookups;
     _busy = false;
@@ -132,6 +138,7 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
       }
       if (res[3] != null) _returns = res[3]!.map(AssetReturnRow.new).toList();
       if (res[4] != null) _damages = res[4]!.map(DamageFineRow.new).toList();
+      if (res[5] != null) _idCards = res[5]!.map(EmployeeIdCardRow.new).toList();
       if (_assets == null && res.every((r) => r == null)) {
         _error = firstError;
       } else {
@@ -154,6 +161,14 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
       _dbCategories = cats is List ? [for (final c in cats) '$c'] : const [];
     } catch (_) {
       // Defaults and the categories already on assets still show.
+    }
+    try {
+      if (mounted) {
+        final inv = await SettingsRepository.of(context).invoice();
+        _companyInfo = parseCompanyBrandInfo(inv);
+      }
+    } catch (_) {
+      // Falls back to default RPC branding on the ID card preview.
     }
   }
 
@@ -272,7 +287,7 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
         form: AcceptAllocateSheet(
           repo: HrRepository.of(context),
           request: r,
-          availableAssets: (_assets ?? const []).where((a) => a.assetStatus == 'Available').toList(),
+          availableAssets: (_assets ?? const []).where((a) => a.isAllocatable).toList(),
         ),
       ),
     );
@@ -416,6 +431,7 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
             ('Brand', (a) => a.brand),
             ('Model', (a) => a.model),
             ('Serial Number', (a) => a.serialNumber),
+            ('Stock (Avail / Total)', (a) => '${a.availableCount} / ${a.stockCount}'),
             ('Purchase Date', (a) => a.purchaseDate),
             ('Purchase Cost', (a) => rawText(a.raw, 'purchaseCost')),
             ('Condition', (a) => a.assetCondition),
@@ -473,6 +489,26 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
             ('Balance', (f) => rawText(f.raw, 'remainingBalance')),
             ('Approval', (f) => f.approvalStatus),
             ('Recovery Status', (f) => f.recoveryStatus),
+          ],
+          rows: rows,
+        );
+      case _tabIdCards:
+        final rows = filterEmployeeIdCards(_idCards, search: q);
+        count = rows.length;
+        saved = await saveTableExport<EmployeeIdCardRow>(
+          csv: csv,
+          fileBase: 'employee-id-cards',
+          columns: [
+            ('Card Number', (c) => c.cardNumber),
+            ('Employee ID', (c) => c.employeeId),
+            ('Employee Name', (c) => c.employeeName),
+            ('Designation', (c) => c.designation),
+            ('Department', (c) => c.department),
+            ('Branch', (c) => c.branch),
+            ('Issue Date', (c) => h1(c.issueDate)),
+            ('Expiry Date', (c) => c.expiryDate == null ? 'No Expiry' : h1(c.expiryDate)),
+            ('Issue Type', (c) => c.issueType),
+            ('Status', (c) => c.cardStatus),
           ],
           rows: rows,
         );
@@ -583,6 +619,7 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
               tabLabel(Icons.undo_rounded, 'Asset Return (${filteredReturns.length})'),
               tabLabel(Icons.warning_amber_rounded, 'Damage & Fine (${filteredDamages.length})'),
               tabLabel(Icons.history_rounded, 'Asset History (${filteredHistory.length})'),
+              tabLabel(Icons.badge_outlined, 'Employee ID Cards'),
             ],
           ),
         ),
@@ -672,6 +709,16 @@ class _AssetsScreenState extends State<AssetsScreen> with SingleTickerProviderSt
                     header: header,
                     empty: const TableEmpty(icon: Icons.inbox_outlined, title: 'No asset history found'),
                     itemBuilder: (_, h) => _HistoryCard(row: h),
+                  ),
+                  EmployeeIdCardsTab(
+                    cards: _idCards,
+                    employees: _employees,
+                    companyInfo: _companyInfo,
+                    repo: HrRepository.of(context),
+                    canCreate: _canCreate,
+                    canUpdate: _canUpdate,
+                    onReload: () => _load(silent: true),
+                    onRefresh: _refresh,
                   ),
                 ],
               ),
@@ -877,6 +924,13 @@ class _AssetCard extends StatelessWidget {
             children: [
               _TagField('Category', a.assetCategory, tagBlue),
               CardField('Serial No.', a.serialNumber.isEmpty ? '—' : a.serialNumber),
+              _TagField(
+                'Stock (Avail / Total)',
+                a.allocatedCount > 0
+                    ? '${a.availableCount}/${a.stockCount} (${a.allocatedCount} out)'
+                    : '${a.availableCount}/${a.stockCount}',
+                a.availableCount > 0 ? tagSuccess : tagOrange,
+              ),
               CardField('Purchase Cost', m1(a.purchaseCost)),
               CardField('Warranty Expiry', h1(a.warrantyExpiryDate)),
               CardField('Condition', a.assetCondition.isEmpty ? '—' : a.assetCondition),
