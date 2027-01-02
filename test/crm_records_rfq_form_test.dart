@@ -8,6 +8,7 @@ import 'package:rpc_builders_supply/core/theme/app_theme.dart';
 import 'package:rpc_builders_supply/core/utils/json.dart';
 import 'package:rpc_builders_supply/features/staff/crm/crm_records_models.dart';
 import 'package:rpc_builders_supply/features/staff/crm/crm_records_repository.dart';
+import 'package:rpc_builders_supply/features/staff/crm/rfq_detail_screen.dart';
 import 'package:rpc_builders_supply/features/staff/crm/rfq_form_logic.dart';
 import 'package:rpc_builders_supply/features/staff/crm/rfq_form_screen.dart';
 import 'package:rpc_builders_supply/state/auth_controller.dart';
@@ -326,6 +327,17 @@ void main() {
     expect(rfqItemsError(items), 'Please select a Registered Vendor for Cart #2.');
     items[1].vendorId = 'v2';
     expect(rfqItemsError(items), isNull);
+    rfqSetCartPurchaseRate(items, items[0].cartId, 5000);
+    expect(
+      rfqCartDeliveryChargeError(items),
+      'Delivery Charge (₹5,000) cannot be greater than Cart #1 Item Total (₹4,720).',
+    );
+    expect(
+      rfqItemsError(items),
+      'Delivery Charge (₹5,000) cannot be greater than Cart #1 Item Total (₹4,720).',
+    );
+    rfqSetCartPurchaseRate(items, items[0].cartId, 4720);
+    expect(rfqItemsError(items), isNull);
     final body = rfqCreatePayload(
       v: const RfqFormValues(
         customerName: 'Apex ',
@@ -418,6 +430,21 @@ void main() {
     expect(find.text('Cart #2'), findsOneWidget);
     expect(find.text('Add another cart'), findsOneWidget);
     expect(find.text('Each product cart creates an individual order'), findsOneWidget);
+    expect(find.text('Delivery Charge ₹'), findsNWidgets(2));
+    expect(find.text('Item Total is ₹0 — Delivery Charge cannot exceed ₹0.'), findsNWidgets(2));
+    expect(find.textContaining('Vendor Purchase Rate'), findsNothing);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Delivery Charge ₹').first, '100');
+    await tester.pump();
+    expect(find.text('Delivery Charge cannot exceed Item Total (₹0).'), findsOneWidget);
+
+    await tester.tap(find.text('Add product to Cart #1'));
+    await tester.pump();
+    expect(find.text('Delivery Charge (Common for Cart #1)'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'Selling Rate (₹ / unit)').first, '500');
+    await tester.pump();
+    expect(find.text('Common delivery charge applied to all 2 products in Cart #1'), findsOneWidget);
 
     await tester.tap(find.text('Submit RFQ'));
     await tester.pump();
@@ -429,6 +456,195 @@ void main() {
 
     await tester.tap(find.text('Add another cart'));
     await tester.pump();
-    expect(find.text('3 Carts · 3 Products'), findsOneWidget);
+    expect(find.text('3 Carts · 4 Products'), findsOneWidget);
+  });
+
+  test('rfqIsMovedToOrder and rfqFormItemsFromExisting match web edit rules', () {
+    expect(rfqIsMovedToOrder({'status': 'Pending'}), isFalse);
+    expect(rfqIsMovedToOrder({'status': 'Accepted'}), isTrue);
+    expect(rfqIsMovedToOrder({'status': 'Partially Converted'}), isTrue);
+    expect(rfqIsMovedToOrder({'status': 'Pending', 'orderId': 'SO-1'}), isTrue);
+    expect(
+      rfqIsMovedToOrder({
+        'status': 'Pending',
+        'items': [
+          {'movedToOrder': true},
+        ],
+      }),
+      isTrue,
+    );
+
+    final items = rfqFormItemsFromExisting({
+      'items': [
+        {
+          'cartIndex': 0,
+          'productId': {'_id': 'p1', 'name': 'OPC Cement'},
+          'name': 'OPC Cement',
+          'quantity': 5,
+          'unit': 'Bags',
+          'price': 400,
+          'gstPercent': 18,
+          'negotiatedPrice': 50,
+          'vendorId': 'aaaaaaaaaaaaaaaaaaaaaaa1',
+          'vendorName': 'Kovai Cement Depot',
+        },
+        {
+          'cartIndex': 1,
+          'productId': 'p2',
+          'name': 'Sand',
+          'quantity': 2,
+          'unit': 'Cubic Metre',
+          'price': 500,
+          'gstPercent': 18,
+        },
+      ],
+    });
+    expect(items, hasLength(2));
+    expect(items[0].productId, 'p1');
+    expect(items[0].vendorName, 'Kovai Cement Depot');
+    expect(items[0].negotiatedPrice, 50);
+    expect(items[0].cartId, isNot(items[1].cartId));
+  });
+
+  testWidgets('rfqActionsMenu matches web Pending and Accepted dropdown items', (tester) async {
+    final auth = _FakeAuth();
+    await auth.debugSignInForTest({
+      '_id': 'u1',
+      'fullName': 'Super Admin',
+      'email': 'superadmin@rpcbuilders.com',
+      'roleName': 'SuperAdmin',
+    });
+
+    final pendingRfq = RfqRecord({
+      '_id': 'rfq1',
+      'rfqNumber': 'RFQ-2027-000116',
+      'status': 'Pending',
+      'invoice': {'invoiceNumber': 'RPC/INV/QTN/2027/01011'},
+    });
+    final acceptedRfq = RfqRecord({
+      '_id': 'rfq2',
+      'rfqNumber': 'RFQ-2026-000115',
+      'status': 'Accepted',
+      'invoice': {'invoiceNumber': 'RPC/INV/QTN/2027/01010'},
+    });
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider(create: (_) => ThemeController()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.panel(dark: false),
+          home: Scaffold(
+            body: Column(
+              children: [
+                Builder(
+                  builder: (ctx) => rfqActionsMenu(ctx, pendingRfq, onOpen: () {}, after: (_) async {}),
+                ),
+                Builder(
+                  builder: (ctx) => rfqActionsMenu(ctx, acceptedRfq, onOpen: () {}, after: (_) async {}),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Open Pending RFQ dropdown
+    await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+    await tester.pumpAndSettle();
+    expect(find.text('View Details'), findsOneWidget);
+    expect(find.text('Edit RFQ'), findsOneWidget);
+    expect(find.text('Move to Order'), findsOneWidget);
+    expect(find.text('Decline RFQ'), findsOneWidget);
+    expect(find.text('Credit Limit'), findsOneWidget);
+    expect(find.text('View Quotation Invoice'), findsOneWidget);
+    expect(find.text('Delete RFQ'), findsOneWidget);
+
+    // Dismiss and open Accepted RFQ dropdown
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.more_vert_rounded).last);
+    await tester.pumpAndSettle();
+    expect(find.text('View Details'), findsOneWidget);
+    expect(find.text('Edit RFQ'), findsNothing);
+    expect(find.text('Move to Order'), findsNothing);
+    expect(find.text('Decline RFQ'), findsNothing);
+    expect(find.text('Credit Limit'), findsOneWidget);
+    expect(find.text('View Quotation Invoice'), findsOneWidget);
+    expect(find.text('Delete RFQ'), findsOneWidget);
+  });
+
+  testWidgets('RfqInvoiceView renders blue-wave quotation invoice matching web', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2200);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => ThemeController(),
+        child: MaterialApp(
+          theme: AppTheme.panel(dark: false),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: RfqInvoiceView(
+                invoice: const {
+                  'invoiceNumber': 'RPC/INV/QTN/2027/01010',
+                  'invoiceTitle': 'QUOTATION INVOICE',
+                  'isQuotation': true,
+                  'invoiceDate': '2027-01-02',
+                  'dueDate': '2027-01-09',
+                  'subtotal': 500,
+                  'taxAmount': 90,
+                  'cgstAmount': 45,
+                  'sgstAmount': 45,
+                  'totalAmount': 590,
+                  'taxRate': 18,
+                  'items': [
+                    {
+                      'name': 'test product',
+                      'quantity': 1,
+                      'unit': 'Cubic Metre',
+                      'unitPrice': 500,
+                      'amount': 500,
+                    },
+                  ],
+                  'termsAndConditions': '<ol><li><p>This quotation is valid for one day from the date of issue.</p></li></ol>',
+                },
+                rfq: const {
+                  'rfqNumber': 'RFQ-2026-000115',
+                  'customerName': 'Siva',
+                  'phone': '8248488497',
+                  'email': 'masssurya8248@gmail.com',
+                  'deliveryAddress': 'Vellalur, Tamil Nadu, Madurai - 625105',
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('QUOTATION INVOICE'), findsOneWidget);
+    expect(find.text('ISO 9001:2015'), findsOneWidget);
+    expect(find.text('NO: RPC/INV/QTN/2027/01010'), findsOneWidget);
+    expect(find.text('Bill To:'), findsOneWidget);
+    expect(find.text('From:'), findsOneWidget);
+    expect(find.text('Unit of Measure'), findsOneWidget);
+    expect(find.text('Cubic Metre'), findsOneWidget);
+    expect(find.text('test product'), findsOneWidget);
+    expect(find.text('Grand Total'), findsOneWidget);
+    expect(find.text('₹590'), findsWidgets);
+    expect(find.text('Balance Due'), findsNothing);
+    expect(find.textContaining('Five Hundred and Ninety Rupees Only', findRichText: true), findsOneWidget);
+    expect(
+      find.text('This quotation is valid for one day from the date of issue.', findRichText: true),
+      findsOneWidget,
+    );
   });
 }

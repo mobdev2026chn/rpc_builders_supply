@@ -88,7 +88,7 @@ void main() {
     for (final hidden in ['Documents', 'Architect & Planning', 'Lab Management', 'Payment Details']) {
       expect(find.text(hidden, skipOffstage: false), findsNothing, reason: '$hidden should be hidden');
     }
-    for (final shown in ['CRM & Sales', 'Order Management', 'Vendor Management', 'HR Management', 'Accounts']) {
+    for (final shown in ['CRM & Sales', 'Order Management', 'Vendor Management', 'Inventory Management', 'Vehicle Management', 'HR Management', 'Account Management', 'OverAll Reports']) {
       expect(find.text(shown), findsWidgets, reason: '$shown should still show');
     }
     // ADDITIONAL MODULES only held Payment Details for super admins.
@@ -135,7 +135,7 @@ void main() {
 
     scaffoldKey.currentState!.openDrawer();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Analytics & Reports'));
+    await tester.tap(find.text('OverAll Reports'));
     await tester.pumpAndSettle();
     expect(find.text('Reports page'), findsOneWidget);
     expect(scaffoldKey.currentState!.isDrawerOpen, isFalse);
@@ -145,7 +145,7 @@ void main() {
     expect(find.text('Reports page'), findsNothing);
     expect(scaffoldKey.currentState!.isDrawerOpen, isTrue);
     // The menu that opens again highlights the page just left.
-    expect(weight('Analytics & Reports'), FontWeight.w700);
+    expect(weight('OverAll Reports'), FontWeight.w700);
 
     // The same for a sub-menu entry: its group is open and the entry marked.
     await tester.tap(find.text('Order Management').first);
@@ -157,7 +157,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(scaffoldKey.currentState!.isDrawerOpen, isTrue);
     expect(weight('Order Tracking'), FontWeight.w700);
-    expect(weight('Analytics & Reports'), FontWeight.w500);
+    expect(weight('OverAll Reports'), FontWeight.w500);
     expect(tester.takeException(), isNull);
   });
 
@@ -208,7 +208,20 @@ void main() {
       expect(findNavModule(ModuleKeys.vehicles)!.children.map((c) => c.label), ['Dashboard', 'Vehicle']);
     });
 
-    test('HR sub-menu matches the web, less Salary (no API yet)', () {
+    test('super admin nav groups & module order match the web sidebar', () {
+      final p = Permissions.of(AppUser({'_id': 'u1', 'fullName': 'Admin', 'roleName': 'SuperAdmin'}, SessionType.staff));
+      final groups = buildNavGroups(p);
+      expect(groups.map((g) => g.title), [
+        'BUSINESS FLOW',
+        'BUSINESS CONTROL',
+        'BUSINESS MONITORING',
+        'BUSINESS ADMINISTRATION',
+      ]);
+      expect(groups[1].modules.map((m) => m.label), ['Inventory Management', 'Vehicle Management']);
+      expect(groups[2].modules.map((m) => m.label), ['HR Management', 'Account Management', 'OverAll Reports']);
+    });
+
+    test('HR sub-menu matches the web including Salary', () {
       final hr = findNavModule(ModuleKeys.hr)!;
       expect(hr.children.map((c) => c.label), [
         'Dashboard',
@@ -216,6 +229,7 @@ void main() {
         'Interviews',
         'Attendance',
         'Request',
+        'Salary',
         'Assets',
         'HR Settings',
       ]);
@@ -225,6 +239,7 @@ void main() {
         '/staff/hr/interviews',
         '/staff/hr/attendance',
         '/staff/hr/requests',
+        '/staff/hr/salary',
         '/staff/hr/assets',
         '/staff/hr/settings',
       ]);

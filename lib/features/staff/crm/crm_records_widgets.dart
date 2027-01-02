@@ -270,11 +270,18 @@ class RecordTab {
 
 /// A column of the compact table view (the web's "Table" view mode).
 class RecordColumn<T> {
-  const RecordColumn(this.label, this.value, {this.width = 140, this.numeric = false});
+  const RecordColumn(
+    this.label,
+    this.value, {
+    this.width = 140,
+    this.numeric = false,
+    this.cellBuilder,
+  });
   final String label;
   final String Function(T item) value;
   final double width;
   final bool numeric;
+  final Widget Function(BuildContext context, T item)? cellBuilder;
 }
 
 class RecordList<T> extends StatefulWidget {
@@ -617,8 +624,18 @@ class RecordListState<T> extends State<RecordList<T>> {
                     border: Border(top: BorderSide(color: c.borderSubtle)),
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      for (final col in cols) cell(col.value(rows[i]), col.width, cellStyle, end: col.numeric),
+                      for (final col in cols)
+                        col.cellBuilder != null
+                            ? SizedBox(
+                                width: col.width,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                  child: col.cellBuilder!(context, rows[i]),
+                                ),
+                              )
+                            : cell(col.value(rows[i]), col.width, cellStyle, end: col.numeric),
                     ],
                   ),
                 ),
@@ -1138,35 +1155,91 @@ class InitialsAvatar extends StatelessWidget {
 
 /// Item for [crmMenu].
 class CrmMenuItem {
-  const CrmMenuItem(this.label, this.icon, this.onTap, {this.destructive = false});
+  const CrmMenuItem(
+    this.label,
+    this.icon,
+    this.onTap, {
+    this.destructive = false,
+    this.color,
+    this.iconColor,
+    this.bold = false,
+    this.dividerBefore = false,
+  });
+
   final String label;
   final IconData icon;
   final VoidCallback onTap;
   final bool destructive;
+  final Color? color;
+  final Color? iconColor;
+  final bool bold;
+  final bool dividerBefore;
 }
 
 /// Overflow menu (⋮) built from [items]; hidden when empty.
-Widget crmMenu(BuildContext context, List<CrmMenuItem> items, {IconData icon = Icons.more_vert_rounded}) {
+Widget crmMenu(
+  BuildContext context,
+  List<CrmMenuItem> items, {
+  IconData icon = Icons.more_vert_rounded,
+  bool boxed = false,
+}) {
   if (items.isEmpty) return const SizedBox.shrink();
   final c = context.panel;
   return PopupMenuButton<int>(
-    icon: Icon(icon),
     onSelected: (i) => items[i].onTap(),
+    color: c.bgCard,
+    surfaceTintColor: Colors.transparent,
+    elevation: 6,
+    constraints: const BoxConstraints(minWidth: 200),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: c.borderSubtle),
+    ),
+    child: boxed
+        ? Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: c.bgCard,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: c.borderSubtle),
+            ),
+            child: Icon(icon, size: 18, color: c.textMuted),
+          )
+        : Padding(
+            padding: const EdgeInsets.all(8),
+            child: Icon(icon, color: c.textPrimary),
+          ),
     itemBuilder: (_) => [
-      for (var i = 0; i < items.length; i++)
+      for (var i = 0; i < items.length; i++) ...[
+        if (items[i].dividerBefore && i > 0) const PopupMenuDivider(height: 10),
         PopupMenuItem<int>(
           value: i,
+          height: 40,
           child: Row(
             children: [
-              RpcIcon(items[i].icon, size: 19, color: items[i].destructive ? c.danger : c.textSecondary),
+              RpcIcon(
+                items[i].icon,
+                size: 18,
+                color: items[i].iconColor ?? items[i].color ?? (items[i].destructive ? c.danger : c.textSecondary),
+              ),
               const SizedBox(width: 10),
-              Text(
-                items[i].label,
-                style: AppFonts.panel(size: 14, color: items[i].destructive ? c.danger : c.textPrimary),
+              Expanded(
+                child: Text(
+                  items[i].label,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFonts.panel(
+                    size: 13.5,
+                    weight: items[i].bold ? FontWeight.w600 : FontWeight.w500,
+                    color: items[i].color ?? (items[i].destructive ? c.danger : c.textPrimary),
+                  ),
+                ),
               ),
             ],
           ),
         ),
+      ],
     ],
   );
 }

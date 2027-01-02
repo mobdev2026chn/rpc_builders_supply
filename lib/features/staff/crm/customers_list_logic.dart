@@ -751,19 +751,51 @@ Json customerFormWebFields({
   Object? linkedCompany,
   required String? productType,
   required List<Json> additionalContacts,
+  String? periodicPurchaseTime,
+  String? customerPurchaseType,
+  String? projectStatus,
+  DateTime? projectUpcomingDate,
+  int customerRating = 0,
+  int buildingRating = 0,
+  List<String> referralPersons = const [],
+  List<Json> currentUsageProducts = const [],
+  List<Json> sampleProducts = const [],
+  String companyText = '',
 }) {
   final live = crmIsLiveMarketing(source);
   final ref = (companyRef ?? '').trim();
+  final isCompanyCategory = (category ?? '').trim().toLowerCase() == 'company';
+  final resolvedCompanyName = isCompanyCategory
+      ? customerCompanyName(ref, companies, linkedCompany)
+      : companyText.trim();
+  final srcLower = source.toLowerCase().trim();
+  final isReferral = srcLower == 'referel' || srcLower == 'referral';
+  final cleanReferrals = isReferral
+      ? referralPersons.map((p) => p.trim()).where((p) => p.isNotEmpty).toSet().toList()
+      : const <String>[];
   return {
-    'company': customerCompanyName(ref, companies, linkedCompany),
+    'company': resolvedCompanyName,
+    'companyName': resolvedCompanyName,
     'companyRef': ref.isEmpty ? null : ref,
+    'referralPersons': cleanReferrals,
+    'referralPersonName': cleanReferrals.join(', '),
+    'periodicPurchaseTime': periodicPurchaseTime ?? '',
+    'customerPurchaseType': customerPurchaseType ?? '',
+    'projectStatus': live ? (projectStatus ?? '') : '',
+    'projectUpcomingDate': live && projectStatus == 'upcoming' && projectUpcomingDate != null
+        ? projectUpcomingDate.toUtc().toIso8601String()
+        : null,
     'sitePhoto': live ? sitePhoto : '',
-    'constructionStage': live ? (stage ?? '') : '',
+    'constructionStage': live && (projectStatus == null || projectStatus == 'ongoing') ? (stage ?? '') : '',
+    'customerRating': live ? customerRating : 0,
+    'buildingRating': live ? customerRating == 0 && buildingRating == 0 ? 0 : buildingRating : 0,
     'liveMarketingRating': live ? crmStageRating(stage) : 0,
     'customerCategory': category ?? '',
     'customerType': type ?? '',
     'additionalContacts': additionalContacts,
-    'productCategoryType': (productType ?? '').toLowerCase(),
+    'productCategoryType': live ? '' : (productType ?? '').toLowerCase(),
+    'currentUsageProducts': live ? currentUsageProducts : const [],
+    'sampleProducts': live ? sampleProducts : const [],
   };
 }
 
@@ -801,6 +833,28 @@ class CustomerPageApi {
   /// GET /vendors/resolve-location-url?url= → pincode / district / city.
   Future<Json> resolveLocationUrl(String url) async =>
       asJson(await _api.get('/vendors/resolve-location-url', query: {'url': url}));
+
+  /// GET /stages → dynamic construction stage names from Stage Management.
+  Future<List<String>> stages() async {
+    final res = await _api.get('/stages');
+    return [
+      for (final s in listFrom(res, const ['stages', 'data']))
+        if (jsStr(s['stageName']).isNotEmpty) jsStr(s['stageName']),
+    ];
+  }
+
+  /// GET /leads/referral-persons → saved referral names.
+  Future<List<String>> referralPersons() async {
+    final res = asJson(await _api.get('/leads/referral-persons'));
+    final list = res['data'] ?? res['referralPersons'];
+    return list is List ? [for (final x in list) if (jsStr(x).isNotEmpty) jsStr(x)] : const [];
+  }
+
+  /// POST /leads/referral-persons → persists a new referral name.
+  Future<void> addReferralPerson(String name) async {
+    if (name.trim().isEmpty) return;
+    await _api.post('/leads/referral-persons', body: {'name': name.trim()});
+  }
 }
 
 // ─── CSV export (the web's Export button) ────────────────────────────────────

@@ -93,6 +93,12 @@ class _FakePageApi extends CustomerPageApi {
 
   @override
   Future<Json> resolveLocationUrl(String url) async => {};
+
+  @override
+  Future<List<String>> stages() async => ['Foundation', 'Finishing'];
+
+  @override
+  Future<List<String>> referralPersons() async => ['Kabilan'];
 }
 
 class _FakeAuth extends AuthController {
@@ -164,8 +170,69 @@ void main() {
       );
       expect(b['companyRef'], 'c1');
       expect(b['company'], 'Acme Infra');
+      expect(b['companyName'], 'Acme Infra');
       expect(b['customerType'], '');
       expect(b['productCategoryType'], 'secondary');
+
+      final ind = customerFormWebFields(
+        category: 'Individual',
+        type: 'Mesthri',
+        source: 'website',
+        stage: null,
+        sitePhoto: '',
+        companyRef: null,
+        companies: companies,
+        companyText: 'Kovai Builders ',
+        productType: null,
+        additionalContacts: const [],
+      );
+      expect(ind['company'], 'Kovai Builders');
+      expect(ind['companyName'], 'Kovai Builders');
+      expect(ind['companyRef'], isNull);
+    });
+
+    test('Current Usage Products & Sample Products normalize, cascade and serialize payloads', () {
+      final catalog = crmNormalizeCatalogProducts([
+        {'_id': 'p1', 'productName': 'OPC 53', 'productCategory': 'Cement', 'subCategory': 'OPC'},
+        {
+          '_id': 'p2',
+          'productName': 'Tile Glue',
+          'productCategory': 'Adhesive',
+          'subCategory': 'Tile',
+          'productType': 'secondary',
+        },
+      ]);
+      final cascade = crmProductCascade(catalog, category: 'Cement', subCategory: 'OPC');
+      expect(cascade.items.map((p) => p.productName), ['OPC 53']);
+
+      final usage = [
+        CrmProductEntry(productCategory: 'Cement', productSubCategory: 'OPC', productId: 'p1', productName: 'OPC 53'),
+      ];
+      expect(crmCurrentUsagePayload(usage), [
+        {'productCategory': 'Cement', 'productSubCategory': 'OPC', 'product': 'p1', 'productName': 'OPC 53'},
+      ]);
+
+      final samples = [
+        CrmProductEntry(
+          productCategory: 'Adhesive',
+          productSubCategory: 'Tile',
+          productId: 'p2',
+          productName: 'Tile Glue',
+          quantity: '5',
+          sampleStatus: 'Given',
+        ),
+        CrmProductEntry(productId: 'p1', productName: 'Zero', quantity: '0'),
+      ];
+      expect(crmSampleProductsPayload(samples), [
+        {
+          'productCategory': 'Adhesive',
+          'productSubCategory': 'Tile',
+          'product': 'p2',
+          'productName': 'Tile Glue',
+          'quantity': 5,
+          'sampleStatus': 'Given',
+        },
+      ]);
     });
 
     test('additional contacts keep named rows with a 10-digit phone (N6e)', () {
@@ -279,21 +346,43 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Customer Date'), findsOneWidget);
     expect(find.text('Customer Category *'), findsOneWidget);
     expect(find.text('Select category first'), findsOneWidget);
-    expect(find.text('Company Name'), findsOneWidget);
+    expect(find.text('Customer Source *'), findsOneWidget);
+    expect(find.text('Periodic Purchase Time *'), findsOneWidget);
+    expect(find.text('Customer Purchase Type *'), findsOneWidget);
+    expect(find.text('Mobile Number *'), findsOneWidget);
+    expect(find.text('Company Name'), findsNothing);
     expect(find.text('Customer Company Name'), findsNothing);
     expect(find.text('Product Category Type'), findsOneWidget);
+    expect(find.text('Product Category'), findsOneWidget);
+    expect(find.text('Product Subcategory'), findsOneWidget);
+    expect(find.text('Product Name'), findsOneWidget);
+    expect(find.text('Detailed Requirements / Notes'), findsOneWidget);
     expect(find.text('Add Contact'), findsOneWidget);
-    expect(find.text('Construction Stage *'), findsNothing);
+    expect(find.text('Project Status'), findsNothing);
+    expect(find.text('Date of Birth'), findsNothing);
+    expect(find.text('Address *'), findsNothing);
+    expect(find.text('Email'), findsNothing);
+    expect(find.text('Password'), findsNothing);
+    expect(find.text('Estimated Quantity'), findsNothing);
+    expect(find.text('Remarks / Special Instructions'), findsNothing);
 
     await tester.tap(find.text('Save Customer'));
     await tester.pumpAndSettle();
     expect(find.text('Please select customer category'), findsOneWidget);
     expect(find.text('Please select customer type'), findsOneWidget);
+    expect(find.text('Please select periodic purchase time'), findsOneWidget);
+    expect(find.text('Please select customer purchase type'), findsOneWidget);
+    expect(find.text('Address is required'), findsNothing);
     expect(repo.created, isNull);
 
-    // Source groups; Live Marketing shows Construction Stage, Rating and the Site Photo.
+    // Individual category reveals optional free-text Company Name.
+    await _pick(tester, 'Select customer category', 'Individual');
+    expect(find.widgetWithText(TextFormField, 'Company Name'), findsOneWidget);
+
+    // Source groups; Live Marketing shows Project Status, Ratings, Site Photo, Usage/Sample sections.
     await tester.tap(find.text('Website'));
     await tester.pumpAndSettle();
     // The menu opens scrolled to the chosen option, so the top rows may be off screen.
@@ -304,12 +393,27 @@ void main() {
     await tester.tap(find.text('Live Marketing').last);
     await tester.pumpAndSettle();
     expect(find.text('Standard Channels'), findsNothing);
+    expect(find.text('Project Status'), findsOneWidget);
+    expect(find.text('Customer Rating *'), findsOneWidget);
+    expect(find.text('Building Rating *'), findsOneWidget);
+    expect(find.text('Current Usage Products'), findsOneWidget);
+    expect(find.text('Sample Products'), findsOneWidget);
+    await _pick(tester, 'Select project status', 'Ongoing');
     expect(find.text('Construction Stage *'), findsOneWidget);
-    expect(find.text('Rating'), findsOneWidget);
-    await _pick(tester, 'Live Marketing', 'Website');
+    await tester.tap(find.text('Live Marketing').first);
+    await tester.pumpAndSettle();
+    final webOpt = find.text('Website', skipOffstage: false).last;
+    await tester.ensureVisible(webOpt);
+    await tester.pumpAndSettle();
+    await tester.tap(webOpt);
+    await tester.pumpAndSettle();
+    expect(find.text('Project Status'), findsNothing);
     expect(find.text('Construction Stage *'), findsNothing);
 
-    await _pick(tester, 'Select customer category', 'Company');
+    await _pick(tester, 'Select periodic purchase time', 'Weekly');
+    await _pick(tester, 'Select purchase type', 'Bulk');
+
+    await _pick(tester, 'Individual', 'Company');
     await _pick(tester, 'Select customer type', 'Builders');
     await tester.tap(find.text('Save Customer'));
     await tester.pumpAndSettle();
@@ -321,9 +425,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.widgetWithText(TextFormField, 'Customer Name *'), '  Suresh Kumar ');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Mobile *'), '9876543210');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Mobile Number *'), '9876543210');
     await tester.enterText(find.widgetWithText(TextFormField, 'Pincode *'), '638001');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Address *'), '12 Main Road');
     await _pick(tester, 'Select district', 'Erode');
     await _pick(tester, 'Select primary / secondary', 'Secondary');
     await tester.tap(find.text('Add Contact'));
@@ -342,7 +445,10 @@ void main() {
     expect(body['customerType'], 'Builders');
     expect(body['companyRef'], 'c1');
     expect(body['company'], 'Acme Infra');
+    expect(body['companyName'], 'Acme Infra');
     expect(body['source'], 'website');
+    expect(body['periodicPurchaseTime'], 'weekly');
+    expect(body['customerPurchaseType'], 'bulk');
     expect(body['sitePhoto'], '');
     expect(body['constructionStage'], '');
     expect(body['liveMarketingRating'], 0);

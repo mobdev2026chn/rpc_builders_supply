@@ -24,6 +24,7 @@ class WebsiteSub {
   static const about = 'website-about';
   static const services = 'website-services';
   static const products = 'website-products';
+  static const stages = 'website-stages';
   static const deals = 'website-deals';
   static const blogs = 'website-blogs';
   static const footer = 'website-footer';

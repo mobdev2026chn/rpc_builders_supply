@@ -17,9 +17,11 @@ import '../widgets/staff_widgets.dart';
 import 'crm_records_models.dart';
 import 'crm_records_repository.dart';
 import 'crm_records_widgets.dart';
+import 'crm_web_fields.dart' show crmIsLiveMarketing;
 import 'customer_detail_logic.dart';
 import 'customer_detail_orders.dart';
 import 'customer_detail_tabs.dart';
+import 'customer_ordered_products_tab.dart';
 import 'customer_payment_sheet.dart';
 import 'customers_screens.dart';
 import 'matched_vendors.dart';
@@ -33,6 +35,7 @@ export 'customer_payment_sheet.dart';
 
 const _tabs = [
   ('overview', 'Overview'),
+  ('ordered-products', 'Ordered Products'),
   ('orders', 'Orders & RFQs'),
   ('tasks', 'Tasks'),
   ('notes', 'Notes'),
@@ -65,15 +68,17 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
   int? _vendorCount;
   int _vendorRequest = 0;
 
-  /// GET /customers/:id, GET /orders and GET /rfqs (the web loads all three
-  /// and keeps the customer's own orders / RFQs on the device).
+  /// GET /customers/:id, GET /orders, GET /rfqs and GET /products (the web
+  /// loads them and keeps the customer's own orders / RFQs / product tree).
   Future<CustomerDetailData> _load() async {
     final repo = CrmRecordsRepository.of(context);
     final cust = await repo.customer(widget.customerId);
     var orders = const <OrderRecord>[];
     var all = const <RfqRecord>[];
+    var products = const <ProductOption>[];
     String? ordersError;
     String? rfqsError;
+    String? productsError;
     await Future.wait([
       () async {
         try {
@@ -89,6 +94,13 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
           rfqsError = crmErrorText(e);
         }
       }(),
+      () async {
+        try {
+          products = await repo.products();
+        } catch (e) {
+          productsError = crmErrorText(e);
+        }
+      }(),
     ]);
     _loadVendorCount(repo, cust);
     return CustomerDetailData(
@@ -96,8 +108,10 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
       orders: orders,
       rfqs: customerDetailRfqs(cust, all),
       allRfqs: all,
+      products: products,
       ordersError: ordersError,
       rfqsError: rfqsError,
+      productsError: productsError,
     );
   }
 
@@ -230,6 +244,7 @@ flexibleSpace: const AppBarSkyline(),
                       onReload: reload,
                       onToggleStatus: _canUpdate(context) ? () => _toggleStatus(cust) : null,
                     ),
+                    CustomerOrderedProductsTab(data: d, onReload: reload),
                     CustomerOrdersTab(data: d, onReload: reload),
                     CustomerTasksTab(customer: cust, manage: manage, onReload: reload, onChanged: _changedReload),
                     CustomerNotesTab(customer: cust, manage: manage, onReload: reload, onChanged: _changedReload),
@@ -313,6 +328,33 @@ class _OverviewTab extends StatelessWidget {
     final requirement = r['requirement'];
     final remarks = r['remarks'];
     final active = r['isActive'] != false;
+    final childId = jsText(r['childId']).trim();
+    final companyText = jsText(r['company']).trim();
+    final mapsHref = customerGoogleMapsHref(
+      jsText(r['locationUrl']),
+      [jsText(r['address']), jsText(r['district']), jsText(r['pincode'])].where((s) => s.trim().isNotEmpty).join(', '),
+    );
+    final periodicTime = jsText(r['periodicPurchaseTime']).trim();
+    final purchaseType = jsText(r['customerPurchaseType']).trim();
+    final projectStatus = jsText(r['projectStatus']).trim().toLowerCase();
+    final projectUpcoming = jsDate(r['projectUpcomingDate']);
+    final constructionStage = jsText(r['constructionStage']).trim();
+    final customerRating = jsNum(r['customerRating']).toDouble();
+    final buildingRating = jsNum(r['buildingRating']).toDouble();
+    final sitePhoto = jsText(r['sitePhoto']).trim();
+    final usageProducts = asJsonList(r['currentUsageProducts']);
+    final sampleProducts = asJsonList(r['sampleProducts']);
+    final uploadedImages = asJsonList(r['images']);
+    final showProjectDetails =
+        crmIsLiveMarketing(r['source']) ||
+        projectStatus.isNotEmpty ||
+        projectUpcoming != null ||
+        constructionStage.isNotEmpty ||
+        customerRating > 0 ||
+        buildingRating > 0 ||
+        sitePhoto.isNotEmpty;
+    final isConvertedDate = cust.leadId.isNotEmpty || jsTruthy(r['convertedAt']);
+    final createdOrConvertedAt = isConvertedDate ? (jsDate(r['convertedAt']) ?? cust.createdAt) : cust.createdAt;
     return RefreshIndicator(
       onRefresh: onReload,
       child: ListView(
@@ -330,7 +372,13 @@ class _OverviewTab extends StatelessWidget {
               children: [
               _Field('Customer ID', text: jsOr(r, const ['customerId', 'id'], '—')),
               _Field('Name', text: jsOr(r, const ['name', 'customerName'], '—')),
-              _Field('Customer Company Name', text: jsText(r['company'])),
+              _Field(
+                'Customer Company Name',
+                text: linked.isEmpty
+                    ? companyText
+                    : (companyText.isNotEmpty ? companyText : jsText(linked['name'])),
+                onTap: linkedId.isEmpty ? null : () => context.push('/staff/companies/$linkedId'),
+              ),
               _Field(
                 'Company Name',
                 text: linked.isEmpty ? 'Not attached to a company' : jsText(linked['name']),
@@ -342,6 +390,10 @@ class _OverviewTab extends StatelessWidget {
                 child: jsText(linked['companyId']).isEmpty
                     ? null
                     : _tag(jsText(linked['companyId']), tagGeekBlue),
+              ),
+              _Field(
+                'Child ID',
+                child: childId.isEmpty ? null : _tag(childId, tagPurple),
               ),
               _Field(
                 'Company Link',
@@ -378,6 +430,29 @@ class _OverviewTab extends StatelessWidget {
               _Field('District', text: jsText(r['district'])),
               _Field('Complete Address', text: jsOr(r, const ['address', 'location'], '—')),
               _Field('Pincode', text: jsText(r['pincode'])),
+              _Field(
+                'Location URL',
+                child: mapsHref.isEmpty
+                    ? null
+                    : InkWell(
+                        onTap: () => openFileUrl(context, mapsHref),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.explore_outlined, size: 15, color: c.action),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                'Open in Google Maps',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppFonts.panel(size: 13.5, weight: FontWeight.w600, color: c.action),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
               _Field('Product Category', text: jsOr(r, const ['productCategory'], 'General Construction Materials')),
               _Field(
                 'Subcategories',
@@ -417,12 +492,102 @@ class _OverviewTab extends StatelessWidget {
               _Field('Customer Type', child: _tag(jsOr(r, const ['customerType'], 'Retail Buyer'), tagCyan)),
               _Field('Total Amount', text: rupees(totals.total), color: c.primary, bold: true),
               _Field(
+                'Periodic Purchase Time',
+                child: periodicTime.isEmpty ? null : _tag(cssCapitalize(periodicTime), tagBlue),
+              ),
+              _Field(
+                'Customer Purchase Type',
+                child: purchaseType.isEmpty ? null : _tag(cssCapitalize(purchaseType), tagCyan),
+              ),
+              _Field(
+                'Project Status',
+                child: projectStatus.isEmpty
+                    ? null
+                    : _tag(cssCapitalize(projectStatus), projectStatus == 'ongoing' ? tagGreen : tagGold),
+              ),
+              if (showProjectDetails) ...[
+                _Field(
+                  projectStatus == 'upcoming' ? 'Upcoming Reminder Date' : 'Construction Stage',
+                  child: projectStatus == 'upcoming'
+                      ? (projectUpcoming == null ? null : _tag(Fmt.dateTime(projectUpcoming), tagVolcano))
+                      : (constructionStage.isEmpty ? null : _tag(constructionStage, tagBlue)),
+                ),
+                _Field(
+                  'Customer Rating',
+                  child: customerRating > 0 ? _stars(customerRating) : null,
+                ),
+                _Field(
+                  'Building Rating',
+                  child: buildingRating > 0 ? _stars(buildingRating) : null,
+                ),
+                _Field(
+                  'Site Photo',
+                  child: sitePhoto.isEmpty
+                      ? null
+                      : InkWell(
+                          onTap: () => openFileUrl(context, sitePhoto),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              sitePhoto,
+                              width: 64,
+                              height: 64,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => _tag('View Site Photo', tagOrange, Icons.image_outlined),
+                            ),
+                          ),
+                        ),
+                ),
+                _Field(
+                  'Current Usage Products',
+                  child: usageProducts.isEmpty
+                      ? null
+                      : Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final item in usageProducts)
+                              _tag(
+                                [
+                                  jsText(item['productCategory']),
+                                  jsText(item['productSubCategory']),
+                                  jsText(item['productName']),
+                                ].where((s) => s.isNotEmpty).join(' • '),
+                                tagGeekBlue,
+                              ),
+                          ],
+                        ),
+                ),
+                if (sampleProducts.isNotEmpty)
+                  _Field(
+                    'Sample Products (${sampleProducts.length})',
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final sp in sampleProducts)
+                          _tag(
+                            '${[
+                              jsText(sp['productCategory']),
+                              jsText(sp['productSubCategory']),
+                              jsText(sp['productName']),
+                            ].where((s) => s.isNotEmpty).join(' • ')} | Qty: ${jsText(sp['quantity'])} | ${jsOr(sp, const ['sampleStatus'], 'Not Given')}',
+                            jsText(sp['sampleStatus']) == 'Given' ? tagGreen : tagOrange,
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+              _Field(
                 'Payment Date',
                 child: jsText(r['followUpDate']).isEmpty
                     ? null
                     : _tag(jsText(r['followUpDate']), tagVolcano, Icons.event_outlined),
               ),
-              _Field('Converted Date', text: cust.createdAt == null ? '—' : Fmt.date(cust.createdAt)),
+              _Field(
+                isConvertedDate ? 'Converted Date & Time' : 'Created Date & Time',
+                text: createdOrConvertedAt == null ? '—' : Fmt.dateTime(createdOrConvertedAt),
+              ),
               _Field('Advance Payment', text: rupees(totals.paid), color: tagGreen, bold: true),
               _Field(
                 'Balance Payment',
@@ -443,7 +608,7 @@ class _OverviewTab extends StatelessWidget {
                 ),
               ),
               _Field(
-                'Documents',
+                'GST / Lead Ref',
                 child: cust.leadId.isNotEmpty
                     ? _tag('Lead: ${cust.leadId}', tagOrange)
                     : jsTruthy(r['gst'])
@@ -479,6 +644,31 @@ class _OverviewTab extends StatelessWidget {
                 'Staff Remarks',
                 text: remarks is String ? remarks : (remarks is List ? remarks.map(jsText).join(', ') : ''),
               ),
+              if (uploadedImages.isNotEmpty)
+                _Field(
+                  'Uploaded Images (${uploadedImages.length})',
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final img in uploadedImages)
+                        if (jsText(img['url']).isNotEmpty)
+                          InkWell(
+                            onTap: () => openFileUrl(context, jsText(img['url'])),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                jsText(img['url']),
+                                width: 72,
+                                height: 72,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => _tag('Image', tagBlue, Icons.image_outlined),
+                              ),
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -487,6 +677,18 @@ class _OverviewTab extends StatelessWidget {
     );
   }
 }
+
+Widget _stars(double value) => Wrap(
+  spacing: 1,
+  children: [
+    for (var i = 1; i <= 5; i++)
+      Icon(
+        i <= value.round() ? Icons.star_rounded : Icons.star_outline_rounded,
+        size: 16,
+        color: i <= value.round() ? tagGold : const Color(0xFF94A3B8),
+      ),
+  ],
+);
 
 Widget _tag(String label, Color color, [IconData? icon]) => Builder(
   builder: (context) {

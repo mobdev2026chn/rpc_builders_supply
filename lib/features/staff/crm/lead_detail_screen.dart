@@ -127,11 +127,16 @@ class LeadDetailData {
     return raw.contains(':') ? Fmt.dateTime(d) : Fmt.date(d);
   }
 
-  /// Lead Created Date: leadDate, else createdAt.
+  /// Lead Created Date: leadDate (else createdAt) + time from createdAt (web LeadDetail.jsx).
   static String createdDate(Json lead) {
-    final raw = str(lead, const ['leadDate']);
-    if (raw.isNotEmpty) return Fmt.date(parseLooseDate(raw));
-    return Fmt.date(dateOrNull(lead, const ['createdAt']));
+    final date = parseLooseDate(str(lead, const ['leadDate'])) ?? dateOrNull(lead, const ['createdAt']);
+    if (date == null) return '—';
+    final datePart = Fmt.date(date);
+    final createdAt = dateOrNull(lead, const ['createdAt']);
+    if (createdAt != null) return '$datePart, ${Fmt.time(createdAt)}';
+    final leadRaw = str(lead, const ['leadDate']);
+    if (leadRaw.contains(':')) return '$datePart, ${Fmt.time(date)}';
+    return datePart;
   }
 
   /// Customer / Company Name: company, profession or the IndiaMART buyer company.

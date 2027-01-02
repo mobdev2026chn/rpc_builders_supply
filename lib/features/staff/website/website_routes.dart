@@ -8,6 +8,7 @@ import 'home_screens.dart';
 import 'product_form_screen.dart';
 import 'products_screens.dart';
 import 'services_screens.dart';
+import 'stages_screen.dart';
 import 'website_dashboard_screen.dart';
 
 /// Routes under /staff owned by this module (Website Management).
@@ -52,6 +53,7 @@ final List<RouteBase> websiteRoutes = [
         ],
       ),
       GoRoute(path: 'deals', builder: (_, _) => const WebsiteDealsScreen()),
+      GoRoute(path: 'stages', builder: (_, _) => const WebsiteStagesScreen()),
       GoRoute(
         path: 'blogs',
         builder: (_, state) => WebsiteBlogsScreen(

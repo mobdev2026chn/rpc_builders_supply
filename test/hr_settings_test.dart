@@ -11,6 +11,8 @@ import 'package:rpc_builders_supply/data/repositories/staff_repository.dart';
 import 'package:rpc_builders_supply/features/staff/hr/hr_repository.dart';
 import 'package:rpc_builders_supply/features/staff/hr/settings/hr_settings_models.dart';
 import 'package:rpc_builders_supply/features/staff/hr/settings/hr_settings_screen.dart';
+import 'package:rpc_builders_supply/features/staff/settings/invoice_settings_tab.dart';
+import 'package:rpc_builders_supply/features/staff/settings/settings_repository.dart';
 import 'package:rpc_builders_supply/state/auth_controller.dart';
 import 'package:rpc_builders_supply/state/notification_center.dart';
 import 'package:rpc_builders_supply/state/theme_controller.dart';
@@ -635,6 +637,153 @@ void main() {
       expect(find.text('Karthikeyan Subramanian'), findsOneWidget);
     });
   });
+
+  group('invoice settings terms editor', () {
+    test('HTML and plain-text terms helpers preserve headings, bullets, and numbers', () {
+      expect(stripTermsHtmlToText('<ol><li><p></p></li></ol>'), '');
+      expect(stripTermsHtmlToText('<ol><li><p>First rule</p></li></ol>'), 'First rule');
+      expect(
+        normalizeTermsToHtml('1. First rule\n2. **Bold** *Italic*'),
+        '<ol><li><p>First rule</p></li><li><p><strong>Bold</strong> <em>Italic</em></p></li></ol>',
+      );
+      expect(
+        normalizeTermsToHtml('Payment Terms\n• Advance payment\n- Balance cleared'),
+        '<p>Payment Terms</p><ul><li><p>Advance payment</p></li><li><p>Balance cleared</p></li></ul>',
+      );
+      expect(
+        htmlTermsToEditorText('<ol><li><p>First</p></li><li><p>Second</p></li></ol>'),
+        '1. First\n2. Second',
+      );
+      expect(
+        htmlTermsToEditorText('<p>Payment Terms</p><ul><li><p>Advance payment</p></li></ul><ol><li><p>One</p></li></ol>'),
+        'Payment Terms\n• Advance payment\n1. One',
+      );
+      expect(
+        invoiceTermsLines('<ol><li><p>First</p></li><li><p>Second</p></li></ol>'),
+        ['First', 'Second'],
+      );
+      final entries = invoiceTermsEntries(
+        '<p>Payment Terms</p><ul><li><p>Advance payment</p></li></ul><ol><li><p>One</p></li></ol>',
+      );
+      expect(entries.map((e) => (e.marker, e.text)).toList(), [
+        (null, 'Payment Terms'),
+        ('•', 'Advance payment'),
+        ('1.', 'One'),
+      ]);
+    });
+
+    testWidgets('InvoiceSettingsTab preserves headings and bullets in editor, payload, and Live Preview', (tester) async {
+      GoogleFonts.config.allowRuntimeFetching = false;
+      tester.view.physicalSize = const Size(1080, 5200);
+      tester.view.devicePixelRatio = 2.6;
+      addTearDown(tester.view.reset);
+
+      final auth = _FakeAuth();
+      await auth.debugSignInForTest({
+        '_id': 'u1',
+        'fullName': 'Super Admin',
+        'email': 'superadmin@rpcbuilders.com',
+        'roleName': 'SuperAdmin',
+      });
+      final settingsRepo = _FakeSettingsRepo();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthController>.value(value: auth),
+            ChangeNotifierProvider<ThemeController>(create: (_) => ThemeController()),
+            Provider<SettingsRepository>.value(value: settingsRepo),
+          ],
+          child: MaterialApp(theme: AppTheme.panel(dark: false), home: const Scaffold(body: InvoiceSettingsTab())),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final termsHeader = find.text('Terms and Conditions');
+      await tester.scrollUntilVisible(termsHeader, 300, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+
+      expect(termsHeader, findsOneWidget);
+      expect(find.text('Numbered List'), findsOneWidget);
+      expect(find.text('Bullet List'), findsOneWidget);
+      expect(find.text('B'), findsOneWidget);
+      expect(find.text('I'), findsOneWidget);
+
+      final editor = find.widgetWithText(TextField, '1. Rule one\n2. Rule two');
+      expect(editor, findsOneWidget);
+
+      await tester.ensureVisible(editor);
+      await tester.enterText(editor, '');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Terms and Conditions are required'), findsOneWidget);
+      expect(settingsRepo.savedInvoice, isNull);
+
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('1. Rule one\n2. Rule two'), findsOneWidget);
+
+      // Pasting heading + bullet points preserves headings and bullets without auto-numbering.
+      await tester.enterText(editor, 'Payment Terms\n• Advance payment\n• Balance cleared');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(
+        settingsRepo.savedInvoice?['termsAndConditions'],
+        '<p>Payment Terms</p><ul><li><p>Advance payment</p></li><li><p>Balance cleared</p></li></ul>',
+      );
+
+      // Dismiss the save snackbar covering the bottom SubmitBar, then open Live Preview.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Live Preview'));
+      await tester.pumpAndSettle();
+      final preview = find.byType(InvoicePreview);
+      final previewPaymentTerms = find.descendant(
+        of: preview,
+        matching: find.text('Payment Terms', findRichText: true),
+      );
+      await tester.scrollUntilVisible(
+        previewPaymentTerms,
+        300,
+        scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first,
+      );
+      await tester.pumpAndSettle();
+      expect(previewPaymentTerms, findsOneWidget);
+      expect(
+        find.descendant(of: preview, matching: find.text('1. Payment Terms', findRichText: true)),
+        findsNothing,
+      );
+      expect(find.descendant(of: preview, matching: find.text('•')), findsNWidgets(2));
+      expect(
+        find.descendant(of: preview, matching: find.text('Advance payment', findRichText: true)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: preview, matching: find.text('Balance cleared', findRichText: true)),
+        findsOneWidget,
+      );
+    });
+  });
+}
+
+class _FakeSettingsRepo extends SettingsRepository {
+  _FakeSettingsRepo() : super(ApiClient());
+
+  Json? savedInvoice;
+
+  @override
+  Future<Json> invoice() async => {
+    'termsAndConditions':
+        savedInvoice?['termsAndConditions'] ?? '<ol><li><p>Rule one</p></li><li><p>Rule two</p></li></ol>',
+  };
+
+  @override
+  Future<String> saveInvoice(Json body) async {
+    savedInvoice = body;
+    return 'Invoice settings saved.';
+  }
 }
 
 class _FakeAuth extends AuthController {

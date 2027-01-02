@@ -26,6 +26,15 @@ const leadFormDefaultLeadTypes = ['New', 'existing'];
 /// MZe — priorities used when GET /leads/enums has none.
 const leadFormDefaultPriorities = ['Low', 'Medium', 'High', 'Urgent'];
 
+/// DEFAULT_LEAD_STATUSES in `AddLead.jsx`.
+const leadFormDefaultStatuses = [
+  'Untouched',
+  'Quotation Raised',
+  'Possible to Convert',
+  'Long Follow-up',
+  'Unqualified',
+];
+
 /// w0 — the IndiaMART location lock messages.
 const leadLocationLockMessages = {
   'country': 'This lead is from another country. You cannot edit this location.',
@@ -57,24 +66,29 @@ class LeadFormEnums {
     this.sources = leadFormDefaultSources,
     this.leadTypes = leadFormDefaultLeadTypes,
     this.priorities = leadFormDefaultPriorities,
+    this.statuses = leadFormDefaultStatuses,
   });
 
   /// `re?.sources || re?.data?.sources || k0`, `re?.leadTypes ||
-  /// re?.data?.leadTypes || re?.data?.types || jZe`, `re?.priorities || MZe`.
+  /// re?.data?.leadTypes || re?.data?.types || jZe`, `re?.priorities || MZe`,
+  /// `re?.statuses || re?.data?.statuses || leadFormDefaultStatuses`.
   factory LeadFormEnums.fromJson(Json? res) {
     if (res == null) return const LeadFormEnums();
     final data = asJson(res['data']);
-    List<String>? list(dynamic v) => v is List ? v.map((e) => '$e').toList() : null;
+    List<String>? list(dynamic v) => v is List && v.isNotEmpty ? v.map((e) => '$e').toList() : null;
+    List<String>? rawList(dynamic v) => v is List ? v.map((e) => '$e').toList() : null;
     return LeadFormEnums(
-      sources: list(res['sources']) ?? list(data['sources']) ?? leadFormDefaultSources,
-      leadTypes: list(res['leadTypes']) ?? list(data['leadTypes']) ?? list(data['types']) ?? leadFormDefaultLeadTypes,
-      priorities: list(res['priorities']) ?? leadFormDefaultPriorities,
+      sources: rawList(res['sources']) ?? rawList(data['sources']) ?? leadFormDefaultSources,
+      leadTypes: rawList(res['leadTypes']) ?? rawList(data['leadTypes']) ?? rawList(data['types']) ?? leadFormDefaultLeadTypes,
+      priorities: rawList(res['priorities']) ?? leadFormDefaultPriorities,
+      statuses: list(res['statuses']) ?? list(data['statuses']) ?? leadFormDefaultStatuses,
     );
   }
 
   final List<String> sources;
   final List<String> leadTypes;
   final List<String> priorities;
+  final List<String> statuses;
 }
 
 /// KZ — label of a standard source option ("Referral", "IndiaMART",
@@ -514,6 +528,7 @@ class LeadFormPrefill {
     required this.assignedTo,
     required this.assignedVendor,
     required this.priority,
+    this.status = 'Untouched',
     required this.requirement,
     required this.images,
     this.constructionStage,
@@ -521,6 +536,8 @@ class LeadFormPrefill {
     this.customerCategory,
     this.customerType,
     this.productCategoryType,
+    this.productCategory,
+    this.productSubCategory,
     this.products = const [],
     this.additionalContacts = const [],
   });
@@ -546,6 +563,7 @@ class LeadFormPrefill {
   final String? assignedTo;
   final String? assignedVendor;
   final String priority;
+  final String status;
   final String requirement;
   final List<Json> images;
 
@@ -558,8 +576,10 @@ class LeadFormPrefill {
   final String? customerCategory;
   final String? customerType;
 
-  /// `primary` / `secondary` (lower-cased) and the saved product names.
+  /// `primary` / `secondary` (lower-cased), cascading category/subcategory, and product names.
   final String? productCategoryType;
+  final String? productCategory;
+  final String? productSubCategory;
   final List<String> products;
 
   /// `{contactName, phoneNumber}` rows (name || contactName, phone digits).
@@ -646,7 +666,10 @@ LeadFormPrefill leadFormPrefill(
   final images = lead['images'] is List ? lead['images'] as List : const [];
   final category = crmMatchCustomerCategory(_raw(lead, 'customerCategory'));
   final productType = _raw(lead, 'productCategoryType').toLowerCase();
+  final productCat = _raw(lead, 'productCategory');
+  final productSub = _raw(lead, 'productSubCategory');
   final products = lead['products'] is List ? lead['products'] as List : const [];
+  final rawStatus = _raw(lead, 'status').isNotEmpty ? _raw(lead, 'status') : _raw(lead, 'stage');
   return LeadFormPrefill(
     leadId: _raw(lead, 'leadId'),
     customerName: _raw(lead, 'customerName'),
@@ -673,6 +696,7 @@ LeadFormPrefill leadFormPrefill(
     assignedTo: assignedTo,
     assignedVendor: _raw(lead, 'assignedVendor').isNotEmpty ? _raw(lead, 'assignedVendor') : null,
     priority: _raw(lead, 'priority').isNotEmpty ? _raw(lead, 'priority') : 'Medium',
+    status: rawStatus.isNotEmpty ? rawStatus : 'Untouched',
     requirement: _requirementText(lead['requirement']),
     images: [
       for (var i = 0; i < images.length; i++)
@@ -689,6 +713,8 @@ LeadFormPrefill leadFormPrefill(
     customerCategory: category,
     customerType: crmMatchCustomerType(category, lead['customerType']),
     productCategoryType: productType.isEmpty ? null : productType,
+    productCategory: productCat.isEmpty ? null : productCat,
+    productSubCategory: productSub.isEmpty ? null : productSub,
     products: [
       for (final p in products)
         if (p is Map) str(asJson(p), const ['productName', 'name']) else if (p != null) '$p',
@@ -723,6 +749,7 @@ class LeadFormValues {
     this.agentName = '',
     this.assignedVendor,
     this.priority = 'Medium',
+    this.status = 'Untouched',
     this.locationUrl = '',
     this.district,
     this.address = '',
@@ -737,6 +764,8 @@ class LeadFormValues {
     this.customerCategory,
     this.customerType,
     this.productCategoryType,
+    this.productCategory,
+    this.productSubCategory,
     this.products = const [],
     this.additionalContacts = const [],
   });
@@ -760,6 +789,7 @@ class LeadFormValues {
   final String agentName;
   final String? assignedVendor;
   final String priority;
+  final String status;
   final String locationUrl;
   final String? district;
   final String address;
@@ -778,6 +808,8 @@ class LeadFormValues {
   final String? customerCategory;
   final String? customerType;
   final String? productCategoryType;
+  final String? productCategory;
+  final String? productSubCategory;
 
   /// Product names of the chosen Product Category Type.
   final List<String> products;
@@ -832,6 +864,9 @@ Json buildLeadFormBody({
   final password = v.password.trim();
   final live = crmIsLiveMarketing(source);
   final productType = v.productCategoryType ?? '';
+  final productCat = v.productCategory ?? '';
+  final productSub = v.productSubCategory ?? '';
+  final leadStatus = v.status.isEmpty ? 'Untouched' : v.status;
   return {
     'customerName': v.customerName.trim(),
     'dob': v.dob == null ? '' : day.format(v.dob!),
@@ -848,6 +883,9 @@ Json buildLeadFormBody({
     'customerCategory': v.customerCategory ?? '',
     'customerType': v.customerType ?? '',
     'productCategoryType': productType.toLowerCase(),
+    'productCategory': productCat,
+    'productSubCategory': productSub,
+    'productSubCategories': productSub.isEmpty ? const <String>[] : [productSub],
     'products': [...v.products],
     'additionalContacts': crmAdditionalContactsPayload(v.additionalContacts),
     if (isAgentLogin) 'convertToCustomer': v.convertToCustomer.isEmpty ? 'no' : v.convertToCustomer,
@@ -863,6 +901,8 @@ Json buildLeadFormBody({
         : '',
     'assignedVendor': (v.assignedVendor ?? '').trim(),
     'priority': v.priority.isEmpty ? 'Medium' : v.priority,
+    'status': leadStatus,
+    'stage': leadStatus,
     'locationUrl': r.isRestricted ? orig('locationUrl') : v.locationUrl.trim(),
     // The web form has no "location" field, so it always sends the district.
     'location': r.isRestricted ? orig('location') : (v.district ?? ''),
@@ -924,6 +964,14 @@ String? leadFormFollowUpError(DateTime? followUp, {DateTime? now}) {
 String? leadFormPincodeError(String pincode) {
   if (pincode.isEmpty) return 'Pincode is required';
   if (!RegExp(r'^[0-9]{6}$').hasMatch(pincode)) return 'Please enter a valid 6-digit pincode';
+  return null;
+}
+
+/// Confirm password rules (`AddLead.jsx`): required & must match when password set.
+String? leadFormConfirmPasswordError(String password, String confirm) {
+  if (password.isEmpty && confirm.isEmpty) return null;
+  if (confirm.isEmpty) return 'Please confirm the lead password';
+  if (confirm != password) return 'Passwords do not match';
   return null;
 }
 

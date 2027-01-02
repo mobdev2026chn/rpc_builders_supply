@@ -12,6 +12,7 @@ import 'package:rpc_builders_supply/features/staff/website/home_api.dart';
 import 'package:rpc_builders_supply/features/staff/website/home_screens.dart';
 import 'package:rpc_builders_supply/features/staff/website/products_screens.dart';
 import 'package:rpc_builders_supply/features/staff/website/services_api.dart';
+import 'package:rpc_builders_supply/features/staff/website/stages_screen.dart';
 import 'package:rpc_builders_supply/features/staff/website/website_dashboard_screen.dart';
 import 'package:rpc_builders_supply/features/staff/website/website_repository.dart';
 import 'package:rpc_builders_supply/features/staff/widgets/chart_kit.dart' show ChartTipCard;
@@ -24,6 +25,7 @@ final _products = <Json>[
     'productName': 'Ambuja Cement Super',
     'productCategory': 'Cement',
     'subCategory': 'OPC 53 Grade',
+    'productType': 'primary',
     'productCode': 'RPC-CEM-01',
     'brand': 'Ambuja',
     'originalRate': 450,
@@ -40,6 +42,7 @@ final _products = <Json>[
     '_id': 'p2',
     'productName': 'TMT Bar 12mm',
     'productCategory': 'Steel',
+    'productType': 'secondary',
     'productCode': 'RPC-STL-12',
     'originalRate': 72000,
     'mrpRate': 75000,
@@ -82,6 +85,18 @@ final _categories = <Json>[
 class _FakeWebsiteRepository extends WebsiteRepository {
   _FakeWebsiteRepository() : super(ApiClient());
 
+  final List<Json> createdStages = [];
+  final List<Json> _stageRows = [
+    {
+      '_id': 'st1',
+      'stageName': 'Naresh Stage',
+      'productCategories': ['AAC BLOCK', 'Cement'],
+      'products': ['Primary', 'Secondary'],
+      'subcategories': ['RENACON', 'TAN INDIA'],
+      'productNames': ['AAC BLOCK (6 INCH)', 'AAC BLOCK (8 INCH)'],
+    },
+  ];
+
   @override
   Future<List<WebsiteProduct>> products() async =>
       sortProductsByCustomOrder(_products.map(WebsiteProduct.new));
@@ -94,6 +109,25 @@ class _FakeWebsiteRepository extends WebsiteRepository {
     {'_id': 'b1', 'heading': 'Curing concrete', 'isPublished': true},
     {'_id': 'b2', 'heading': 'Draft guide', 'status': 'draft'},
   ];
+
+  @override
+  Future<List<StageRecord>> stages({String? search}) async => _stageRows.map(StageRecord.new).toList();
+
+  @override
+  Future<StageRecord> createStage(Json body) async {
+    createdStages.add(body);
+    final row = {'_id': 'st${_stageRows.length + 1}', ...body};
+    _stageRows.add(row);
+    return StageRecord(row);
+  }
+
+  @override
+  Future<StageRecord> updateStage(String id, Json body) async => StageRecord({'_id': id, ...body});
+
+  @override
+  Future<void> deleteStage(String id) async {
+    _stageRows.removeWhere((s) => s['_id'] == id);
+  }
 }
 
 class _FakeAuth extends AuthController {
@@ -332,5 +366,36 @@ void main() {
     expect(AboutOverview({'paragraphs': ['A', 'B'], 'companyOverview': 'X'}).companyOverview, 'A\n\nB');
     expect(AboutOverview({'companyOverview': 'X'}).companyOverview, 'X');
     expect(AboutOverview(const {}).isNew, isTrue);
+  });
+
+  group('stage management (AdminStageManagement)', () {
+    final cats = _categories.map(ProductCategory.new).toList();
+    final prods = _products.map(WebsiteProduct.new).toList();
+
+    test('cascading options narrow categories, subcategories and product names', () {
+      expect(stageProductTypeOptions(prods), ['Primary', 'Secondary']);
+      expect(stageCategoryOptions(cats, prods, ['Secondary']), ['Steel']);
+      expect(stageSubcategoryOptions(cats, prods, ['Cement'], ['Primary']), ['OPC 53 Grade']);
+      expect(stageProductNameOptions(prods, ['Cement'], ['Primary'], ['OPC 53 Grade']), ['Ambuja Cement Super']);
+      expect(stageProductNameOptions(prods, const [], ['Secondary'], const []), ['TMT Bar 12mm']);
+    });
+
+    testWidgets('Stage Management screen renders Create Stage form, table and search', (tester) async {
+      await _pump(tester, const WebsiteStagesScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Stage Management'), findsWidgets);
+      expect(find.text('Create Stage'), findsWidgets);
+      expect(find.text('Stages List'), findsOneWidget);
+      expect(find.text('Naresh Stage'), findsOneWidget);
+      expect(find.text('AAC BLOCK'), findsOneWidget);
+      expect(find.text('RENACON'), findsOneWidget);
+      expect(find.text('AAC BLOCK (6 INCH)'), findsOneWidget);
+
+      await tester.enterText(find.widgetWithText(TextField, 'Search stages...'), 'UnknownStage');
+      await tester.pump();
+      expect(find.text('No stages created yet'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

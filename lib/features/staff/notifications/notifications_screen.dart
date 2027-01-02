@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -25,6 +26,11 @@ bool isCreditNotification(AppNotification n) {
       approvalType == 'rfq_credit_approval' ||
       n.action == 'credit_change_requested' ||
       n.action == 'rfq_credit_approval_requested';
+}
+
+bool isLeadRequestNotification(AppNotification n) {
+  final approvalType = str(asJson(n.raw['approval']), const ['type']);
+  return approvalType == 'long_followup_escalation' || approvalType == 'lead_reactivation';
 }
 
 ({String message, String? otp}) splitIdleOtpMessage(AppNotification n) {
@@ -82,7 +88,7 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   final _items = <AppNotification>[];
   final _scroll = ScrollController();
-  String _tab = 'general';
+  String _tab = 'lead_requests';
   String _search = '';
   String? _category;
 
@@ -92,6 +98,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   int _totalPages = 1;
   int _total = 0;
   int _unread = 0;
+  int _pendingLeadRequestCount = 0;
   int _pendingOtpCount = 0;
   int _pendingCreditCount = 0;
   bool _loading = false;
@@ -114,9 +121,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   List<AppNotification> get _visibleItems => switch (_tab) {
+    'lead_requests' => [for (final n in _items) if (isLeadRequestNotification(n)) n],
     'otp' => [for (final n in _items) if (isOtpNotification(n)) n],
     'credit' => [for (final n in _items) if (isCreditNotification(n)) n],
-    _ => [for (final n in _items) if (!isOtpNotification(n) && !isCreditNotification(n)) n],
+    _ => [
+      for (final n in _items)
+        if (!isOtpNotification(n) && !isCreditNotification(n) && !isLeadRequestNotification(n)) n,
+    ],
   };
 
   @override
@@ -147,14 +158,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (!mounted) return;
     final isSuper = _isSuperAdmin;
     final canCredit = _canResolveCredit;
-    if (!isSuper && !canCredit) return;
     try {
       final results = await Future.wait([
+        _repo.notifications(page: 1, limit: 100, category: 'lead'),
         if (isSuper) _repo.notifications(page: 1, limit: 50, category: 'security'),
         if (canCredit) _repo.notifications(page: 1, limit: 100),
       ]);
       if (!mounted) return;
       var idx = 0;
+      final leadItems = results[idx++].items;
+      final leadCount = leadItems
+          .where((n) => isLeadRequestNotification(n) && str(asJson(n.raw['approval']), const ['status']) == 'pending')
+          .length;
       var otpCount = _pendingOtpCount;
       var creditCount = _pendingCreditCount;
       if (isSuper) {
@@ -166,6 +181,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         creditCount = creditItems.where((n) => isCreditNotification(n) && str(asJson(n.raw['approval']), const ['status']) == 'pending').length;
       }
       setState(() {
+        _pendingLeadRequestCount = leadCount;
         _pendingOtpCount = otpCount;
         _pendingCreditCount = creditCount;
       });
@@ -192,21 +208,30 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final generation = _generation;
     setState(() => _loading = true);
     try {
-      final next = _tab == 'credit' ? 1 : _page + 1;
-      // The web page asks for pages of 10 (and 100 for Credit Requests tab).
+      final isFullTab = _tab == 'lead_requests' || _tab == 'credit';
+      final next = isFullTab ? 1 : _page + 1;
+      // The web page asks for pages of 10 (and 100 for Lead Requests / Credit Requests).
       final res = await _repo.notifications(
         page: next,
-        limit: _tab == 'credit' ? 100 : 10,
+        limit: isFullTab ? 100 : 10,
         search: _search,
-        category: _tab == 'otp' ? 'security' : (_tab == 'general' ? _category : null),
+        category: _tab == 'lead_requests'
+            ? 'lead'
+            : (_tab == 'otp' ? 'security' : (_tab == 'general' ? _category : null)),
         read: _read == null ? null : _read == 'true',
       );
       if (!mounted || generation != _generation) return;
       setState(() {
         _page = next;
-        _totalPages = _tab == 'credit' ? 1 : (res.totalPages < 1 ? 1 : res.totalPages);
+        _totalPages = isFullTab ? 1 : (res.totalPages < 1 ? 1 : res.totalPages);
         _total = res.total;
         _items.addAll(res.items);
+        if (_tab == 'lead_requests' && _search.isEmpty && _read == null) {
+          _pendingLeadRequestCount = res.items
+              .where((n) =>
+                  isLeadRequestNotification(n) && str(asJson(n.raw['approval']), const ['status']) == 'pending')
+              .length;
+        }
         _error = null;
       });
     } catch (e) {
@@ -322,6 +347,70 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
+  Future<void> _resolveLeadReactivation(AppNotification n, String decision) async {
+    setState(() => _resolving = n.id);
+    try {
+      final msg = await _repo.resolveLeadReactivation(n.id, decision);
+      if (!mounted) return;
+      showSnack(
+        context,
+        msg.isNotEmpty
+            ? msg
+            : 'Lead reactivation request ${decision == 'accept' ? 'approved and lead activated' : 'declined'}.',
+      );
+      _reload();
+    } catch (e) {
+      if (mounted) showSnack(context, '$e'.isNotEmpty ? '$e' : 'Failed to resolve lead reactivation request.');
+    } finally {
+      if (mounted) setState(() => _resolving = null);
+    }
+  }
+
+  Future<void> _acceptLeadEscalation(AppNotification n) async {
+    final approval = asJson(n.raw['approval']);
+    final leadId = str(approval, const ['leadId'], n.recordId);
+    if (leadId.isEmpty) {
+      showSnack(context, 'Missing lead reference on notification.');
+      return;
+    }
+    setState(() => _resolving = n.id);
+    try {
+      final msg = await _repo.resolveLeadConversionEscalation(
+        leadId: leadId,
+        decision: 'accept',
+        notificationId: n.id,
+      );
+      if (!mounted) return;
+      showSnack(context, msg.isNotEmpty ? msg : 'Lead re-allocation accepted.');
+      _reload();
+    } catch (e) {
+      if (mounted) showSnack(context, '$e'.isNotEmpty ? '$e' : 'Failed to resolve lead escalation.');
+    } finally {
+      if (mounted) setState(() => _resolving = null);
+    }
+  }
+
+  Future<void> _openMakeMoreTimeModal(AppNotification n) async {
+    final approval = asJson(n.raw['approval']);
+    final leadId = str(approval, const ['leadId'], n.recordId);
+    if (leadId.isEmpty) {
+      showSnack(context, 'Missing lead reference on notification.');
+      return;
+    }
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _MoreTimeSheet(
+        notification: n,
+        approval: approval,
+        leadId: leadId,
+        repo: _repo,
+      ),
+    );
+    if (ok == true && mounted) _reload();
+  }
+
   void _go(int index, String route) {
     _markRead(index);
     context.push(route);
@@ -394,10 +483,8 @@ flexibleSpace: const AppBarSkyline(),
             ],
           ),
           const SizedBox(height: 10),
-          if (staffPermissions(context).isSuperAdmin || _isAdmin) ...[
-            _tabStrip(c),
-            const SizedBox(height: 10),
-          ],
+          _tabStrip(c),
+          const SizedBox(height: 10),
           PanelSearchField(
             hint: 'Search notifications…',
             onChanged: (v) => _setFilter(() => _search = v),
@@ -443,6 +530,7 @@ flexibleSpace: const AppBarSkyline(),
     final isSuper = staffPermissions(context).isSuperAdmin;
     final canCredit = _isAdmin;
     final tabs = <(String key, String label, IconData icon, int count, Color? idleIconColor)>[
+      ('lead_requests', 'Lead Requests', Icons.group_outlined, _pendingLeadRequestCount, const Color(0xFFEA580C)),
       if (canCredit) ('credit', 'Credit Requests', Icons.monetization_on_outlined, _pendingCreditCount, const Color(0xFFEA580C)),
       if (isSuper) ('otp', 'OTP Requests', Icons.verified_user_outlined, _pendingOtpCount, const Color(0xFFEA580C)),
       ('general', 'Notifications', Icons.notifications_none_rounded, 0, null),
@@ -583,9 +671,11 @@ flexibleSpace: const AppBarSkyline(),
             padding: const EdgeInsets.only(top: 60),
             child: MessageView(
               icon: Icons.notifications_off_outlined,
-              title: _tab == 'otp'
-                  ? 'No OTP requests'
-                  : (_tab == 'credit' ? 'No credit requests' : 'No matching notifications'),
+              title: _tab == 'lead_requests'
+                  ? 'No lead requests'
+                  : (_tab == 'otp'
+                      ? 'No OTP requests'
+                      : (_tab == 'credit' ? 'No credit requests' : 'No matching notifications')),
               message: _filtered ? 'Try clearing filters' : "You're all caught up!",
             ),
           ),
@@ -623,12 +713,17 @@ flexibleSpace: const AppBarSkyline(),
     final approvalStatus = str(approval, const ['status']);
     final isCredit = approvalType == 'customer_available_credit' || approvalType == 'rfq_credit_approval';
     final isIdleOtp = approvalType == 'idle_lock_otp';
+    final isEscalation = approvalType == 'long_followup_escalation';
+    final isLeadReactivation = approvalType == 'lead_reactivation';
+    final isLeadRequest = isEscalation || isLeadReactivation;
     final action = n.action;
     final actionTag = NotificationsScreen.actions[action];
     final by = str(raw, const ['performedBy.formatted', 'performedBy.name', 'performedBy.role']);
     final recordType = str(raw, const ['recordType']);
+    final leadId = n.recordId.isNotEmpty ? n.recordId : str(approval, const ['leadId']);
     final rfqId = n.recordId.isNotEmpty ? n.recordId : str(approval, const ['rfqId']);
-    final showLead = (recordType == 'Lead' || n.category == 'lead' || action == 'reminder_due') && n.recordId.isNotEmpty;
+    final showLead = (recordType == 'Lead' || n.category == 'lead' || action == 'reminder_due' || isLeadRequest) &&
+        leadId.isNotEmpty;
     final showRfq = (recordType == 'RFQ' || n.category == 'rfq') && rfqId.isNotEmpty;
     final busy = _resolving == n.id;
     // Like the web list, the row itself does nothing; only its buttons act.
@@ -689,11 +784,11 @@ flexibleSpace: const AppBarSkyline(),
                             color: actionTag?.$2 ?? const Color(0xFF64748B),
                             dense: true,
                           ),
-                        if ((isCredit || isIdleOtp) &&
+                        if ((isCredit || isIdleOtp || isLeadRequest) &&
                             approvalStatus.isNotEmpty &&
                             approvalStatus != 'pending')
                           Pill(
-                            approvalStatus,
+                            _approvalStatusLabel(approval, approvalStatus),
                             color: approvalStatus == 'accepted'
                                 ? c.success
                                 : approvalStatus == 'declined'
@@ -789,9 +884,51 @@ flexibleSpace: const AppBarSkyline(),
                     label: const Text('Decline'),
                   ),
                 ],
+                if (isLeadReactivation &&
+                    staffPermissions(context).isSuperAdmin &&
+                    approvalStatus == 'pending') ...[
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, backgroundColor: c.action),
+                    onPressed: _resolving != null ? null : () => _resolveLeadReactivation(n, 'accept'),
+                    icon: busy
+                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.check_circle_outline_rounded, size: 16),
+                    label: const Text('Approve & Activate'),
+                  ),
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: c.danger),
+                    onPressed: _resolving != null ? null : () => _resolveLeadReactivation(n, 'decline'),
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                    label: const Text('Decline'),
+                  ),
+                ],
+                if (isEscalation && approvalStatus == 'pending') ...[
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(visualDensity: VisualDensity.compact, backgroundColor: c.action),
+                    onPressed: _resolving != null ? null : () => _acceptLeadEscalation(n),
+                    icon: busy
+                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.check_circle_outline_rounded, size: 16),
+                    label: const Text('Accept'),
+                  ),
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: c.textPrimary,
+                    ),
+                    onPressed: _resolving != null ? null : () => _openMakeMoreTimeModal(n),
+                    icon: const Icon(Icons.access_time_rounded, size: 16),
+                    label: const Text('Make More Time'),
+                  ),
+                ],
                 if (showLead)
                   TextButton(
-                    onPressed: () => _go(i, '/staff/leads/${n.recordId}?tab=reminders'),
+                    onPressed: () => _go(
+                      i,
+                      isLeadRequest ? '/staff/leads/$leadId' : '/staff/leads/$leadId?tab=reminders',
+                    ),
                     child: const Text('View Lead'),
                   ),
                 // The web opens the Customer RFQ list, not the record.
@@ -845,6 +982,355 @@ flexibleSpace: const AppBarSkyline(),
 
   static IconData _categoryIcon(String category) =>
       category == 'user' ? Icons.person_outline_rounded : AppNotification.categoryIcon(category);
+
+  static String _approvalStatusLabel(Map<String, dynamic> approval, String status) {
+    if (status == 'extended') {
+      final extraDays = numOr(approval, const ['extraDays']).toInt();
+      final extraTime = str(approval, const ['extraTime']);
+      if (extraDays > 0 || extraTime.isNotEmpty) {
+        final t = extraTime.isNotEmpty ? ' at ${_formatClock12(extraTime)}' : '';
+        return 'Extended ($extraDays day(s)$t)';
+      }
+      return 'Extended';
+    }
+    return status;
+  }
+}
+
+({int hour, int minute}) _parseClock24(String raw) {
+  final parts = raw.split(':');
+  final hh = parts.isNotEmpty ? (int.tryParse(parts[0].trim()) ?? 0) : 0;
+  final mm = parts.length > 1 ? (int.tryParse(parts[1].trim()) ?? 0) : 0;
+  return (hour: hh.clamp(0, 23), minute: mm.clamp(0, 59));
+}
+
+String _formatClock24(int hour, int minute) =>
+    '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+
+String _formatClock12(String hhMm) {
+  final p = _parseClock24(hhMm);
+  final period = p.hour >= 12 ? 'PM' : 'AM';
+  final h12 = p.hour % 12 == 0 ? 12 : p.hour % 12;
+  return '${h12.toString().padLeft(2, '0')}:${p.minute.toString().padLeft(2, '0')} $period';
+}
+
+String _formatShortDateTime(DateTime d) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  final dd = d.day.toString().padLeft(2, '0');
+  final mon = months[(d.month - 1).clamp(0, 11)];
+  final time12 = _formatClock12(_formatClock24(d.hour, d.minute));
+  return '$dd $mon ${d.year}, $time12';
+}
+
+int getApprovalLimitMinutes(Map<String, dynamic> approval) {
+  final explicit = numOr(approval, const ['makeMoreTimeMaxMinutes']).toInt();
+  if (explicit > 0) return explicit;
+  final totalConv = numOr(approval, const ['totalConversionMinutes']).toInt();
+  if (totalConv > 0) return totalConv;
+  final dRaw = numOr(approval, const ['conversionDays']).toInt();
+  final d = dRaw > 0 ? dRaw : 5;
+  final t = str(approval, const ['conversionTime'], '00:00');
+  final parts = _parseClock24(t);
+  return d * 1440 + parts.hour * 60 + parts.minute;
+}
+
+String formatApprovalLimitLabel(Map<String, dynamic> approval) {
+  final maxLabel = str(approval, const ['makeMoreTimeMaxLabel']);
+  if (maxLabel.isNotEmpty) return maxLabel;
+  final dRaw = numOr(approval, const ['conversionDays']).toInt();
+  final d = dRaw > 0 ? dRaw : 5;
+  final t = str(approval, const ['conversionTime'], '00:00');
+  return '$d day(s) at ${_formatClock12(t)}';
+}
+
+class _MoreTimeSheet extends StatefulWidget {
+  const _MoreTimeSheet({
+    required this.notification,
+    required this.approval,
+    required this.leadId,
+    required this.repo,
+  });
+
+  final AppNotification notification;
+  final Map<String, dynamic> approval;
+  final String leadId;
+  final StaffRepository repo;
+
+  @override
+  State<_MoreTimeSheet> createState() => _MoreTimeSheetState();
+}
+
+class _MoreTimeSheetState extends State<_MoreTimeSheet> {
+  late final TextEditingController _daysCtrl;
+  late TimeOfDay _time;
+  bool _submitting = false;
+  String? _error;
+
+  int get _limitMins => getApprovalLimitMinutes(widget.approval);
+  bool get _isExplicitCap => numOr(widget.approval, const ['makeMoreTimeMaxMinutes']).toInt() > 0;
+  int get _maxDays => _limitMins ~/ 1440;
+  String get _limitLabel => formatApprovalLimitLabel(widget.approval);
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    final initDt = _limitMins > 1440
+        ? now.add(const Duration(hours: 1))
+        : now.add(const Duration(minutes: 30));
+    _daysCtrl = TextEditingController(text: _limitMins > 1440 ? '1' : '0');
+    _time = TimeOfDay(hour: initDt.hour, minute: initDt.minute);
+  }
+
+  @override
+  void dispose() {
+    _daysCtrl.dispose();
+    super.dispose();
+  }
+
+  int get _daysVal => (int.tryParse(_daysCtrl.text.trim()) ?? 0).clamp(0, 999);
+
+  DateTime _targetDeadline(DateTime now) =>
+      DateTime(now.year, now.month, now.day, _time.hour, _time.minute).add(Duration(days: _daysVal));
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(context: context, initialTime: _time);
+    if (picked != null && mounted) {
+      setState(() {
+        _time = picked;
+        _error = null;
+      });
+    }
+  }
+
+  Future<void> _submit() async {
+    final now = DateTime.now();
+    final target = _targetDeadline(now);
+    final extraMins = target.difference(now).inMinutes;
+    if (extraMins <= 0) {
+      const msg = 'Selected extra days and time must be in the future.';
+      setState(() => _error = msg);
+      showSnack(context, msg);
+      return;
+    }
+    final exceeds = _isExplicitCap ? extraMins > _limitMins : extraMins >= _limitMins;
+    if (exceeds) {
+      final msg = 'Extra time must be within the configured limit ($_limitLabel).';
+      setState(() => _error = msg);
+      showSnack(context, msg);
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final timeStr = _formatClock24(_time.hour, _time.minute);
+      final msg = await widget.repo.resolveLeadConversionEscalation(
+        leadId: widget.leadId,
+        decision: 'make_more_time',
+        extraDays: _daysVal,
+        extraTime: timeStr,
+        notificationId: widget.notification.id,
+      );
+      if (!mounted) return;
+      showSnack(context, msg.isNotEmpty ? msg : 'Extra conversion time granted.');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      final err = '$e'.isNotEmpty ? '$e' : 'Failed to extend conversion time.';
+      setState(() => _error = err);
+      showSnack(context, err);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    final now = DateTime.now();
+    final target = _targetDeadline(now);
+    final extraMins = target.difference(now).inMinutes;
+    final tooEarly = extraMins <= 0;
+    final exceeds = _isExplicitCap ? extraMins > _limitMins : extraMins >= _limitMins;
+    final timeStr = _formatClock24(_time.hour, _time.minute);
+    final assigneeName = str(
+      widget.approval,
+      const ['assigneeName', 'salesExecutiveName', 'employeeName'],
+      str(widget.notification.raw, const ['performedBy.formatted', 'performedBy.name'], 'Sales Executive'),
+    );
+    final leadStage = str(widget.approval, const ['leadStage', 'stage'], 'Long Follow-up');
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: c.borderSubtle,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Make More Time — Lead Conversion Extension',
+              style: AppFonts.panel(size: 16, weight: FontWeight.w700, color: c.textPrimary),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: c.info.withValues(alpha: c.isDark ? 0.16 : 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.info.withValues(alpha: 0.25)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Sales Executive: $assigneeName • Stage: $leadStage',
+                    style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.textPrimary),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Maximum allowed extension: $_limitLabel',
+                    style: AppFonts.panel(size: 12, color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Extra Days (0 - $_maxDays)',
+                        style: AppFonts.panel(size: 12, weight: FontWeight.w600, color: c.textSecondary),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _daysCtrl,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        onChanged: (_) => setState(() => _error = null),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          suffixText: 'Days',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Time (AM / PM)',
+                        style: AppFonts.panel(size: 12, weight: FontWeight.w600, color: c.textSecondary),
+                      ),
+                      const SizedBox(height: 6),
+                      InkWell(
+                        onTap: _submitting ? null : _pickTime,
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: c.borderSubtle),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.access_time_rounded, size: 16, color: c.textSecondary),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _formatClock12(timeStr),
+                                  style: AppFonts.panel(size: 13.5, weight: FontWeight.w600, color: c.textPrimary),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text.rich(
+              TextSpan(
+                style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.textPrimary),
+                children: [
+                  TextSpan(
+                    text: 'New Deadline: $_daysVal day(s) at ${_formatClock12(timeStr)} '
+                        '(${_formatShortDateTime(target)})',
+                  ),
+                  if (tooEarly)
+                    TextSpan(
+                      text: ' — must be in the future',
+                      style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.danger),
+                    )
+                  else if (exceeds)
+                    TextSpan(
+                      text: ' — must not exceed $_limitLabel',
+                      style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: c.danger),
+                    ),
+                ],
+              ),
+            ),
+            if (_error != null && _error!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: AppFonts.panel(size: 12, color: c.danger)),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: c.action),
+                    onPressed: _submitting ? null : _submit,
+                    child: _submitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Text('Grant Extra Time'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _Stat extends StatelessWidget {

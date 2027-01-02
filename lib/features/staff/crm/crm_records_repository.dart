@@ -252,6 +252,9 @@ class CrmRecordsRepository {
   /// POST /rfqs → `{rfq, customer, lead, customerCreated, leadCreated, message}`.
   Future<Json> createRfq(Json body) async => asJson(await _api.post('/rfqs', body: body));
 
+  /// PUT /rfqs/:id → updates an un-converted RFQ.
+  Future<Json> updateRfq(String id, Json body) async => asJson(await _api.put('/rfqs/$id', body: body));
+
   Future<void> updateRfqStatus(String id, String status) =>
       _api.patch('/rfqs/$id/status', body: {'status': status});
 

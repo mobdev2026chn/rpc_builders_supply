@@ -79,7 +79,7 @@ class _RpcAppState extends State<RpcApp> {
     if (!_router.routerDelegate.currentConfiguration.uri.path.startsWith('/staff')) return;
     push.pending.value = null;
     final id = open.notificationId;
-    if (id != null && id.isNotEmpty) {
+    if (id != null && id.isNotEmpty && !id.startsWith('local:')) {
       _staffRepo.markNotificationRead(id).then((_) => _notifications.refreshUnread()).catchError((Object _) {});
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _router.push(open.route));

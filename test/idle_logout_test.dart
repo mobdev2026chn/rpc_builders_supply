@@ -18,11 +18,12 @@ import 'package:rpc_builders_supply/state/notification_center.dart';
 import 'package:rpc_builders_supply/widgets/idle_logout_guard.dart';
 
 class _FakeApiClient extends ApiClient {
-  _FakeApiClient({this.onGet, this.onPost, this.onPut});
+  _FakeApiClient({this.onGet, this.onPost, this.onPut, this.onPatch});
 
   final Future<dynamic> Function(String path, Map<String, dynamic>? query)? onGet;
   final Future<dynamic> Function(String path, Object? body)? onPost;
   final Future<dynamic> Function(String path, Object? body)? onPut;
+  final Future<dynamic> Function(String path, Object? body)? onPatch;
 
   @override
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) =>
@@ -35,6 +36,10 @@ class _FakeApiClient extends ApiClient {
   @override
   Future<dynamic> put(String path, {Object? body, Map<String, dynamic>? query}) =>
       onPut != null ? onPut!(path, body) : Future.value({});
+
+  @override
+  Future<dynamic> patch(String path, {Object? body}) =>
+      onPatch != null ? onPatch!(path, body) : Future.value({});
 }
 
 class _FakeSessionStore extends SessionStore {
@@ -548,10 +553,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // General tab shows general item only and shows all 3 tab labels.
-    expect(find.text('Notifications'), findsWidgets);
-    expect(find.text('OTP Requests'), findsOneWidget);
+    // Default tab is Lead Requests; all 4 tabs appear for SuperAdmin.
+    expect(find.text('Lead Requests'), findsOneWidget);
     expect(find.text('Credit Requests'), findsOneWidget);
+    expect(find.text('OTP Requests'), findsOneWidget);
+    expect(find.text('Notifications'), findsWidgets);
+
+    // Switch to Notifications (general) tab -> shows general item only.
+    final generalTab = find.descendant(of: find.byType(InkWell), matching: find.text('Notifications'));
+    await tester.ensureVisible(generalTab);
+    await tester.pumpAndSettle();
+    await tester.tap(generalTab);
+    await tester.pumpAndSettle();
     expect(find.text('Reminder: Follow-up Call'), findsOneWidget);
     expect(find.text('Employee Idle Lock OTP'), findsNothing);
     expect(find.text('RFQ Credit Approval'), findsNothing);
@@ -676,5 +689,283 @@ void main() {
     await tester.tap(find.text('Security & Roles'));
     await tester.pumpAndSettle();
     expect(find.text('Employee Idle Auto-Logout'), findsOneWidget);
+  });
+
+  test('isLeadRequestNotification and approval limit helpers match web rules', () {
+    expect(
+      isLeadRequestNotification(
+        AppNotification({
+          '_id': 'lr1',
+          'approval': {'type': 'long_followup_escalation', 'status': 'pending'},
+        }),
+      ),
+      isTrue,
+    );
+    expect(
+      isLeadRequestNotification(
+        AppNotification({
+          '_id': 'lr2',
+          'approval': {'type': 'lead_reactivation', 'status': 'pending'},
+        }),
+      ),
+      isTrue,
+    );
+    expect(
+      isLeadRequestNotification(
+        AppNotification({
+          '_id': 'n-rem',
+          'category': 'lead',
+          'action': 'reminder_due',
+        }),
+      ),
+      isFalse,
+    );
+    expect(getApprovalLimitMinutes({'makeMoreTimeMaxMinutes': 2880, 'totalConversionMinutes': 7200}), 2880);
+    expect(getApprovalLimitMinutes({'totalConversionMinutes': 4320, 'conversionDays': 5}), 4320);
+    expect(getApprovalLimitMinutes({'conversionDays': 2, 'conversionTime': '01:30'}), 2970);
+    expect(getApprovalLimitMinutes({}), 7200);
+    expect(
+      formatApprovalLimitLabel({'makeMoreTimeMaxLabel': '2 day(s) at 12:00 AM', 'conversionDays': 5}),
+      '2 day(s) at 12:00 AM',
+    );
+    expect(formatApprovalLimitLabel({'conversionDays': 3, 'conversionTime': '14:05'}), '3 day(s) at 02:05 PM');
+  });
+
+  testWidgets('NotificationsScreen Lead Requests tab supports Accept, Make More Time, and Lead Reactivation', (
+    tester,
+  ) async {
+    Json? escalationBody;
+    String? escalationPath;
+    Json? reactivationBody;
+    String? reactivationPath;
+
+    final now = DateTime.now().toIso8601String();
+    final items = <Json>[
+      {
+        '_id': 'n-esc-1',
+        'title': 'Lead Re-Allocation Request',
+        'message': 'Request to re-allocate Lead LEAD-2026-001450 (GOKUL.S).',
+        'type': 'warning',
+        'category': 'lead',
+        'action': 'status_changed',
+        'recordType': 'Lead',
+        'recordId': 'lead-1',
+        'read': false,
+        'approval': {
+          'type': 'long_followup_escalation',
+          'status': 'pending',
+          'leadId': 'lead-1',
+          'assigneeName': 'GOKUL.S',
+          'leadStage': 'Long Follow-up',
+          'makeMoreTimeMaxMinutes': 2880,
+          'makeMoreTimeMaxLabel': '2 day(s) at 12:00 AM',
+          'conversionDays': 5,
+          'conversionTime': '00:00',
+        },
+        'createdAt': now,
+      },
+      {
+        '_id': 'n-react-1',
+        'title': 'Lead Reactivation Request',
+        'message': 'Sales executive requested lead reactivation.',
+        'type': 'info',
+        'category': 'lead',
+        'action': 'updated',
+        'recordType': 'Lead',
+        'recordId': 'lead-2',
+        'read': false,
+        'approval': {
+          'type': 'lead_reactivation',
+          'status': 'pending',
+          'leadId': 'lead-2',
+        },
+        'createdAt': now,
+      },
+      {
+        '_id': 'n-ext-1',
+        'title': 'Previously Extended Lead',
+        'message': 'Deadline already extended.',
+        'type': 'info',
+        'category': 'lead',
+        'action': 'status_changed',
+        'recordType': 'Lead',
+        'recordId': 'lead-3',
+        'read': true,
+        'approval': {
+          'type': 'long_followup_escalation',
+          'status': 'extended',
+          'leadId': 'lead-3',
+          'extraDays': 1,
+          'extraTime': '18:00',
+        },
+        'createdAt': now,
+      },
+    ];
+
+    final api = _FakeApiClient(
+      onGet: (path, query) async {
+        if (path == '/notifications/unread-count') return {'unreadCount': 2};
+        if (path == '/notifications') {
+          final cat = query?['category'];
+          final filtered = cat == null ? items : items.where((e) => e['category'] == cat).toList();
+          return {'data': filtered, 'total': filtered.length, 'totalPages': 1};
+        }
+        return {};
+      },
+      onPost: (path, body) async {
+        escalationPath = path;
+        escalationBody = body as Json;
+        return {'message': 'Conversion escalation resolved.'};
+      },
+      onPatch: (path, body) async {
+        reactivationPath = path;
+        reactivationBody = body as Json;
+        return {'message': 'Lead reactivated successfully.'};
+      },
+    );
+    final auth = AuthController(api, _FakeSessionStore());
+    await auth.debugSignInForTest({'_id': 'sa', 'roleName': 'SuperAdmin'});
+    final staffRepo = StaffRepository(api);
+    final center = NotificationCenter(auth, staffRepo);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<ApiClient>.value(value: api),
+          Provider<StaffRepository>.value(value: staffRepo),
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider<NotificationCenter>.value(value: center),
+        ],
+        child: MaterialApp(theme: AppTheme.panel(dark: false), home: const NotificationsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Lead Requests tab is active by default with pending badge = 2.
+    expect(find.text('Lead Requests'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.ancestor(of: find.text('Lead Requests'), matching: find.byType(InkWell)),
+        matching: find.text('2'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Lead Re-Allocation Request'), findsOneWidget);
+    expect(find.text('Make More Time'), findsOneWidget);
+
+    // 1. Accept Lead Re-Allocation Request.
+    await tester.tap(find.text('Accept').first);
+    await tester.pumpAndSettle();
+    expect(escalationPath, '/leads/lead-1/conversion-escalation/resolve');
+    expect(escalationBody, {'decision': 'accept', 'notificationId': 'n-esc-1'});
+
+    // 2. Open Make More Time sheet and verify limit validation + submission.
+    escalationPath = null;
+    escalationBody = null;
+    await tester.tap(find.text('Make More Time').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Make More Time — Lead Conversion Extension'), findsOneWidget);
+    expect(find.textContaining('Sales Executive: GOKUL.S'), findsOneWidget);
+    expect(find.text('Maximum allowed extension: 2 day(s) at 12:00 AM'), findsOneWidget);
+    expect(find.text('Extra Days (0 - 2)'), findsOneWidget);
+
+    // Entering 10 days exceeds the configured 2-day cap and blocks submission.
+    final daysField = find.descendant(of: find.byType(BottomSheet), matching: find.byType(TextField));
+    await tester.enterText(daysField, '10');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('must not exceed 2 day(s) at 12:00 AM'), findsOneWidget);
+    await tester.tap(find.text('Grant Extra Time'));
+    await tester.pumpAndSettle();
+    expect(escalationPath, isNull);
+
+    // Entering 1 day passes validation and calls the API.
+    await tester.enterText(daysField, '1');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Grant Extra Time'));
+    await tester.pumpAndSettle();
+    expect(escalationPath, '/leads/lead-1/conversion-escalation/resolve');
+    expect(escalationBody?['decision'], 'make_more_time');
+    expect(escalationBody?['extraDays'], 1);
+    expect(escalationBody?['notificationId'], 'n-esc-1');
+    expect((escalationBody?['extraTime'] as String?)?.isNotEmpty, isTrue);
+
+    // 3. SuperAdmin Approve & Activate on Lead Reactivation Request.
+    final approveBtn = find.text('Approve & Activate');
+    await tester.scrollUntilVisible(approveBtn, 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(approveBtn);
+    await tester.pumpAndSettle();
+    expect(reactivationPath, '/notifications/n-react-1/lead-reactivation');
+    expect(reactivationBody, {'decision': 'accept'});
+
+    // 4. Resolved extended escalation shows formatted status pill.
+    final extendedPill = find.text('Extended (1 day(s) at 06:00 PM)');
+    await tester.scrollUntilVisible(extendedPill, 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(extendedPill, findsOneWidget);
+    center.dispose();
+  });
+
+  testWidgets('Non-admin sales staff sees Lead Requests and Notifications tabs without Admin tabs', (tester) async {
+    final now = DateTime.now().toIso8601String();
+    final api = _FakeApiClient(
+      onGet: (path, query) async {
+        if (path == '/notifications/unread-count') return {'unreadCount': 1};
+        if (path == '/notifications') {
+          return {
+            'data': [
+              {
+                '_id': 'n-esc-mgr',
+                'title': 'Lead Re-Allocation Request',
+                'message': 'Target missed.',
+                'category': 'lead',
+                'recordType': 'Lead',
+                'recordId': 'lead-9',
+                'approval': {'type': 'long_followup_escalation', 'status': 'pending', 'leadId': 'lead-9'},
+                'createdAt': now,
+              },
+              {
+                '_id': 'n-react-mgr',
+                'title': 'Lead Reactivation Request',
+                'message': 'SuperAdmin only actions.',
+                'category': 'lead',
+                'recordType': 'Lead',
+                'recordId': 'lead-10',
+                'approval': {'type': 'lead_reactivation', 'status': 'pending', 'leadId': 'lead-10'},
+                'createdAt': now,
+              },
+            ],
+            'total': 2,
+            'totalPages': 1,
+          };
+        }
+        return {};
+      },
+    );
+    final auth = AuthController(api, _FakeSessionStore());
+    await auth.debugSignInForTest({'_id': 'se1', 'roleName': 'Sales Executive'});
+    final staffRepo = StaffRepository(api);
+    final center = NotificationCenter(auth, staffRepo);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<ApiClient>.value(value: api),
+          Provider<StaffRepository>.value(value: staffRepo),
+          ChangeNotifierProvider<AuthController>.value(value: auth),
+          ChangeNotifierProvider<NotificationCenter>.value(value: center),
+        ],
+        child: MaterialApp(theme: AppTheme.panel(dark: false), home: const NotificationsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lead Requests'), findsOneWidget);
+    expect(find.text('Notifications'), findsWidgets);
+    expect(find.text('Credit Requests'), findsNothing);
+    expect(find.text('OTP Requests'), findsNothing);
+    expect(find.text('Make More Time'), findsOneWidget);
+    expect(find.text('Approve & Activate'), findsNothing);
+    center.dispose();
   });
 }

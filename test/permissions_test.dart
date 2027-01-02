@@ -212,6 +212,7 @@ void main() {
         'hr-staff',
         'hr-interviews',
         'hr-attendance',
+        'hr-payroll',
         'hr-assets',
         'hr-settings',
       ]);

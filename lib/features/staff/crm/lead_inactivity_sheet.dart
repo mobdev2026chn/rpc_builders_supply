@@ -25,11 +25,52 @@ int? leadConversionDays(Json settings) => _days(settings['longFollowUpConversion
 
 /// Long Follow-up cutoff time in 24h HH:mm (longFollowUpConversionTime).
 String leadConversionTime(Json settings) {
-  final raw = '${settings['longFollowUpConversionTime'] ?? ''}'.trim();
+  final raw = '${settings['longFollowUpConversionTime'] ?? settings['leadConversionTime'] ?? ''}'.trim();
   return RegExp(r'^\d{1,2}:\d{2}$').hasMatch(raw) ? raw : '00:00';
 }
 
-/// Opens the Web's "Long Follow-up Conversion Setup" sheet (`PUT /settings/crm`).
+/// Configured conversion target in days (null only when never configured/loaded).
+int? leadConversionRawDays(Json settings) {
+  final raw = settings['longFollowUpConversionDays'] ?? settings['leadConversionDays'];
+  if (raw == null) return null;
+  final n = raw is num ? raw.toInt() : int.tryParse('$raw');
+  return n != null && n >= 0 ? n : null;
+}
+
+/// Whether the common lead conversion target is active (> 0 minutes total).
+bool isLeadConversionLimitActive(Json settings) {
+  final d = leadConversionDays(settings) ?? 0;
+  final t = leadConversionTime(settings).split(':');
+  final hh = t.isNotEmpty ? (int.tryParse(t[0]) ?? 0) : 0;
+  final mm = t.length > 1 ? (int.tryParse(t[1]) ?? 0) : 0;
+  return d * 1440 + hh * 60 + mm > 0;
+}
+
+/// "Make More Time" max days (makeMoreTimeMaxDays, defaults to 2 when unset).
+int leadMakeMoreTimeMaxDays(Json settings) {
+  final raw = settings['makeMoreTimeMaxDays'];
+  if (raw == null) return 2;
+  final n = raw is num ? raw.toInt() : int.tryParse('$raw');
+  return n != null && n >= 0 ? n.clamp(0, 365) : 0;
+}
+
+/// "Make More Time" max cutoff time in 24h HH:mm (makeMoreTimeMaxTime).
+String leadMakeMoreTimeMaxTime(Json settings) {
+  final raw = '${settings['makeMoreTimeMaxTime'] ?? ''}'.trim();
+  return RegExp(r'^\d{1,2}:\d{2}$').hasMatch(raw) ? raw : '00:00';
+}
+
+/// Formats a 24h HH:mm string as 12-hour `hh:mm AM/PM`.
+String formatConversionTime12h(String raw) {
+  final parts = raw.split(':');
+  final hh = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 0).clamp(0, 23) : 0;
+  final mm = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0).clamp(0, 59) : 0;
+  final period = hh >= 12 ? 'PM' : 'AM';
+  final h12 = hh % 12 == 0 ? 12 : hh % 12;
+  return '${'$h12'.padLeft(2, '0')}:${'$mm'.padLeft(2, '0')} $period';
+}
+
+/// Opens the Web's "Lead Conversion Setup" sheet (`PUT /settings/crm`).
 Future<bool> showCrmConversionSetupSheet(BuildContext context) async {
   final res = await showModalBottomSheet<bool>(
     context: context,
@@ -362,8 +403,10 @@ class _ConversionSetupSheet extends StatefulWidget {
 
 class _ConversionSetupSheetState extends State<_ConversionSetupSheet> {
   final _daysCtrl = TextEditingController(text: '5');
+  final _makeMoreDaysCtrl = TextEditingController(text: '2');
   final _formKey = GlobalKey<FormState>();
   TimeOfDay _time = const TimeOfDay(hour: 0, minute: 0);
+  TimeOfDay _makeMoreTime = const TimeOfDay(hour: 0, minute: 0);
   Object? _error;
   bool _loading = true;
   bool _saving = false;
@@ -377,22 +420,32 @@ class _ConversionSetupSheetState extends State<_ConversionSetupSheet> {
   @override
   void dispose() {
     _daysCtrl.dispose();
+    _makeMoreDaysCtrl.dispose();
     super.dispose();
   }
+
+  TimeOfDay _parseClock(String raw) {
+    final parts = raw.split(':');
+    final hh = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 0).clamp(0, 23) : 0;
+    final mm = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0).clamp(0, 59) : 0;
+    return TimeOfDay(hour: hh, minute: mm);
+  }
+
+  String _toHHmm(TimeOfDay t) => '${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}';
 
   Future<void> _load() async {
     try {
       final s = await CrmCoreRepository.of(context).crmSettings();
       if (!mounted) return;
-      final days = leadConversionDays(s);
-      final rawTime = leadConversionTime(s);
-      final parts = rawTime.split(':');
-      final hh = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 0).clamp(0, 23) : 0;
-      final mm = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0).clamp(0, 59) : 0;
-      final hasSaved = (days ?? 0) > 0 || rawTime != '00:00';
+      final savedDays = leadConversionRawDays(s);
+      final savedTime = leadConversionTime(s);
+      final maxDays = leadMakeMoreTimeMaxDays(s);
+      final maxTime = leadMakeMoreTimeMaxTime(s);
       setState(() {
-        _daysCtrl.text = hasSaved ? '${days ?? 0}' : '5';
-        _time = TimeOfDay(hour: hh, minute: mm);
+        _daysCtrl.text = '${savedDays ?? 5}';
+        _time = _parseClock(savedTime);
+        _makeMoreDaysCtrl.text = '$maxDays';
+        _makeMoreTime = _parseClock(maxTime);
         _error = null;
         _loading = false;
       });
@@ -412,29 +465,45 @@ class _ConversionSetupSheetState extends State<_ConversionSetupSheet> {
     return '${'$h'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')} $period';
   }
 
-  Future<void> _pickTime() async {
+  Future<void> _pickTargetTime() async {
     final picked = await showTimePicker(context: context, initialTime: _time);
     if (picked != null && mounted) setState(() => _time = picked);
   }
 
+  Future<void> _pickMakeMoreTime() async {
+    final picked = await showTimePicker(context: context, initialTime: _makeMoreTime);
+    if (picked != null && mounted) setState(() => _makeMoreTime = picked);
+  }
+
+  int _parseDays(String raw) {
+    final parsed = int.tryParse(raw.trim()) ?? 0;
+    return parsed > 0 ? parsed.clamp(0, 365) : 0;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final parsed = int.tryParse(_daysCtrl.text.trim()) ?? 0;
-    final daysVal = parsed > 0 ? parsed.clamp(0, 365) : 0;
-    final timeVal = '${'${_time.hour}'.padLeft(2, '0')}:${'${_time.minute}'.padLeft(2, '0')}';
-    final totalMins = daysVal * 1440 + _time.hour * 60 + _time.minute;
+    final daysVal = _parseDays(_daysCtrl.text);
+    final timeVal = _toHHmm(_time);
+    final maxExtraDaysVal = _parseDays(_makeMoreDaysCtrl.text);
+    final maxExtraTimeVal = _toHHmm(_makeMoreTime);
+    final isTargetActive = daysVal * 1440 + _time.hour * 60 + _time.minute > 0;
+
     setState(() => _saving = true);
     try {
       await CrmCoreRepository.of(context).updateCrmSettings({
+        'leadConversionDays': daysVal,
+        'leadConversionTime': timeVal,
         'longFollowUpConversionDays': daysVal,
         'longFollowUpConversionTime': timeVal,
+        'makeMoreTimeMaxDays': maxExtraDaysVal,
+        'makeMoreTimeMaxTime': maxExtraTimeVal,
       });
       if (!mounted) return;
       showSnack(
         context,
-        totalMins > 0
-            ? 'Lead conversion window set to $daysVal day(s) at ${_format12h(_time)}.'
-            : 'Lead conversion escalation turned off.',
+        isTargetActive
+            ? 'Lead conversion target saved (${daysVal}d at ${_format12h(_time)}).'
+            : 'Lead conversion target turned off.',
       );
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -447,8 +516,7 @@ class _ConversionSetupSheetState extends State<_ConversionSetupSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.panel;
-    final daysNum = int.tryParse(_daysCtrl.text.trim()) ?? 0;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: _loading
           ? const SizedBox(height: 160, child: LoadingView())
@@ -461,60 +529,46 @@ class _ConversionSetupSheetState extends State<_ConversionSetupSheet> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        'Long Follow-up Conversion Setup',
+                        'Lead Conversion Setup',
                         style: AppFonts.panel(size: 16.5, weight: FontWeight.w700, color: c.textPrimary),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 12),
                       Text(
-                        'Set how many days and the cutoff time (AM/PM) an employee has to convert a lead in Long Follow-up status before escalating to their higher authority. Set 0 days and 12:00 AM to disable.',
-                        style: AppFonts.panel(size: 12.5, height: 1.4, color: c.textMuted),
+                        'Lead-to-Customer Conversion Target',
+                        style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
                       ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _daysCtrl,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
-                              onChanged: (_) => setState(() {}),
-                              validator: (v) {
-                                final t = (v ?? '').trim();
-                                final n = int.tryParse(t);
-                                if (t.isEmpty || n == null || n < 0 || n > 365) return '0 - 365 days';
-                                return null;
-                              },
-                              decoration: const InputDecoration(
-                                labelText: 'Conversion Window',
-                                hintText: '5',
-                                suffixText: 'Days',
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: InkWell(
-                              onTap: _saving ? null : _pickTime,
-                              borderRadius: BorderRadius.circular(10),
-                              child: InputDecorator(
-                                decoration: const InputDecoration(
-                                  labelText: 'Time (AM / PM)',
-                                  prefixIcon: Icon(Icons.access_time_rounded, size: 18),
-                                  isDense: true,
-                                ),
-                                child: Text(_format12h(_time), style: AppFonts.panel(size: 13.5, color: c.textPrimary)),
-                              ),
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: 4),
+                      Text(
+                        'Set one common conversion target (Days + Cutoff Time) for an employee to convert a lead to a customer. If the target is missed, a re-allocation request is sent to their hierarchy manager/SuperAdmin. Set 0 days and 12:00 AM to disable.',
+                        style: AppFonts.panel(size: 12, height: 1.4, color: c.textMuted),
                       ),
                       const SizedBox(height: 10),
-                      Text(
-                        'Conversion Deadline: $daysNum day(s) at ${_format12h(_time)}',
-                        style: AppFonts.panel(size: 12, weight: FontWeight.w600, color: c.textSecondary),
+                      _DaysAndTimeFields(
+                        daysController: _daysCtrl,
+                        daysHint: 'e.g. 5',
+                        timeLabel: _format12h(_time),
+                        enabled: !_saving,
+                        onPickTime: _pickTargetTime,
                       ),
-                      const SizedBox(height: 16),
+                      Divider(height: 24, color: c.borderSubtle),
+                      Text(
+                        '“Make More Time” Max Limit (For Manager Extension)',
+                        style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Maximum extra time a manager can grant when clicking Make More Time on a lead re-allocation notification.',
+                        style: AppFonts.panel(size: 12, height: 1.4, color: c.textMuted),
+                      ),
+                      const SizedBox(height: 10),
+                      _DaysAndTimeFields(
+                        daysController: _makeMoreDaysCtrl,
+                        daysHint: 'e.g. 2',
+                        timeLabel: _format12h(_makeMoreTime),
+                        enabled: !_saving,
+                        onPickTime: _pickMakeMoreTime,
+                      ),
+                      const SizedBox(height: 18),
                       Row(
                         children: [
                           Expanded(
@@ -542,6 +596,64 @@ class _ConversionSetupSheetState extends State<_ConversionSetupSheet> {
                     ],
                   ),
                 ),
+    );
+  }
+}
+
+class _DaysAndTimeFields extends StatelessWidget {
+  const _DaysAndTimeFields({
+    required this.daysController,
+    required this.daysHint,
+    required this.timeLabel,
+    required this.enabled,
+    required this.onPickTime,
+  });
+
+  final TextEditingController daysController;
+  final String daysHint;
+  final String timeLabel;
+  final bool enabled;
+  final VoidCallback onPickTime;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    return Row(
+      children: [
+        Expanded(
+          child: TextFormField(
+            controller: daysController,
+            enabled: enabled,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+            validator: (v) {
+              final t = (v ?? '').trim();
+              final n = int.tryParse(t);
+              if (t.isEmpty || n == null || n < 0 || n > 365) return '0 - 365 days';
+              return null;
+            },
+            decoration: InputDecoration(
+              hintText: daysHint,
+              suffixText: 'Days',
+              isDense: true,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: InkWell(
+            onTap: enabled ? onPickTime : null,
+            borderRadius: BorderRadius.circular(10),
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                suffixIcon: Icon(Icons.access_time_rounded, size: 18),
+                isDense: true,
+              ),
+              child: Text(timeLabel, style: AppFonts.panel(size: 13.5, color: c.textPrimary)),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

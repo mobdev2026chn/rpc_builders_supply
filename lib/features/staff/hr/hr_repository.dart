@@ -265,6 +265,36 @@ class HrRepository {
   Future<Json> incentiveSettings() => _object('/hr/salary/incentive-settings');
   Future<Json> updateIncentiveSettings(Json body) => _put('/hr/salary/incentive-settings', body);
 
+  // ─── Bonus / Advance, Deductions, Monthly Payroll & Payslips ─────────────
+
+  Future<List<Json>> bonusAdvances([Map<String, dynamic>? params]) => _list('/hr/salary/bonus-advance', params);
+  Future<Json> createBonusAdvance(Json body) => _post('/hr/salary/bonus-advance', body);
+  Future<Json> updateBonusAdvance(String id, Json body) => _put('/hr/salary/bonus-advance/$id', body);
+  Future<void> deleteBonusAdvance(String id) => _delete('/hr/salary/bonus-advance/$id');
+
+  Future<List<Json>> salaryDeductions([Map<String, dynamic>? params]) => _list('/hr/salary/deductions', params);
+  Future<Json> createSalaryDeduction(Json body) => _post('/hr/salary/deductions', body);
+  Future<Json> updateSalaryDeduction(String id, Json body) => _put('/hr/salary/deductions/$id', body);
+  Future<void> deleteSalaryDeduction(String id) => _delete('/hr/salary/deductions/$id');
+
+  Future<List<Json>> payrolls([Map<String, dynamic>? params]) => _list('/hr/salary/payrolls', params);
+  Future<Json> computePayrollInputs({required String employeeId, required String payrollMonth}) async =>
+      objectFrom(
+        await api.get(
+          '/hr/salary/payrolls/compute',
+          query: {'employeeId': employeeId, 'payrollMonth': payrollMonth},
+        ),
+        const ['data'],
+      );
+  Future<Json> createPayroll(Json body) => _post('/hr/salary/payrolls', body);
+  Future<Json> bulkGeneratePayrolls(String payrollMonth) =>
+      _post('/hr/salary/payrolls/bulk-generate', {'payrollMonth': payrollMonth});
+  Future<Json> updatePayroll(String id, Json body) => _put('/hr/salary/payrolls/$id', body);
+  Future<Json> markPayrollPaid(String id, Json body) => _patch('/hr/salary/payrolls/$id/mark-paid', body);
+  Future<void> deletePayroll(String id) => _delete('/hr/salary/payrolls/$id');
+
+  Future<List<Json>> payslips([Map<String, dynamic>? params]) => _list('/hr/salary/payslips', params);
+
   /// Auxiliary lookups for Add / Edit Incentive Template.
   Future<Json> leadEnums() => _object('/leads/enums');
   Future<List<Json>> websiteCategories() => _list('/categories');

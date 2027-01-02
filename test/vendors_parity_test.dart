@@ -216,10 +216,15 @@ class _FakeStaffRepository extends StaffRepository {
     String? search,
     String? category,
   }) async {
-    lastRead = read;
-    lastCategory = category;
-    lastSearch = search;
-    final rows = _items.where((n) => read == null || n['read'] == read).map(AppNotification.new).toList();
+    if (limit == 10) {
+      lastRead = read;
+      lastCategory = category;
+      lastSearch = search;
+    }
+    final rows = _items
+        .where((n) => (read == null || n['read'] == read) && (category == null || n['category'] == category))
+        .map(AppNotification.new)
+        .toList();
     return NotificationPage(rows, rows.length, 1, 1);
   }
 
@@ -611,10 +616,13 @@ void main() {
       final repo = await _pump(tester, const NotificationsScreen());
       await tester.pump(const Duration(milliseconds: 300));
 
+      expect(find.text('Lead Requests'), findsOneWidget);
+      await tester.tap(find.text('Credit Requests'));
+      await tester.pumpAndSettle();
+
       expect(find.text('Credit limit change requested'), findsOneWidget);
       expect(find.text('Accept'), findsOneWidget); // super admin, pending credit approval
       expect(find.text('Decline'), findsOneWidget);
-      expect(find.text('View Lead'), findsOneWidget);
       expect(find.text('By: Priya (Sales Executive)'), findsOneWidget);
       expect(find.text('Search notifications…'), findsOneWidget);
 
@@ -623,6 +631,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.deleted, ['n1']);
       expect(find.text('Credit limit change requested'), findsNothing);
+
+      // Switch to Notifications tab for general alerts + category filter.
+      final generalTab = find.descendant(of: find.byType(InkWell), matching: find.text('Notifications'));
+      await tester.ensureVisible(generalTab);
+      await tester.pumpAndSettle();
+      await tester.tap(generalTab);
+      await tester.pumpAndSettle();
+      expect(find.text('View Lead'), findsOneWidget);
 
       // Status → Read sends read=true.
       await tester.tap(find.byTooltip('Status'));
@@ -666,6 +682,8 @@ void main() {
     testWidgets('admins accept a pending credit change', (tester) async {
       final repo = await _pump(tester, const NotificationsScreen());
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Credit Requests'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Accept'));
       await tester.pumpAndSettle();
       expect(repo.resolved, ('n1', 'accept'));

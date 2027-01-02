@@ -12,6 +12,7 @@ import 'package:rpc_builders_supply/features/staff/users/role_form_screen.dart';
 import 'package:rpc_builders_supply/features/staff/users/role_permissions.dart';
 import 'package:rpc_builders_supply/features/staff/users/user_detail_screen.dart';
 import 'package:rpc_builders_supply/features/staff/users/user_form_screen.dart';
+import 'package:rpc_builders_supply/features/staff/users/user_hierarchy_tab.dart';
 import 'package:rpc_builders_supply/features/staff/users/users_dashboard_screen.dart';
 import 'package:rpc_builders_supply/features/staff/profile/staff_profile_screen.dart';
 import 'package:rpc_builders_supply/features/staff/users/user_management_screen.dart';
@@ -231,6 +232,7 @@ void main() {
     expect(find.text('User & Role Management'), findsOneWidget);
     expect(find.text('Staff Users  3'), findsOneWidget);
     expect(find.text('Roles & Permissions  3'), findsOneWidget);
+    expect(find.text('User Hierarchy'), findsOneWidget);
     expect(find.text('Activity Logs'), findsOneWidget);
     expect(find.text('TOTAL STAFF USERS'), findsOneWidget);
     expect(find.text('Priya Raman'), findsOneWidget);
@@ -449,6 +451,110 @@ void main() {
     expect(find.textContaining('top-secret-webhook-value'), findsNothing);
     expect(find.textContaining('verify-token-value'), findsNothing);
     expect(find.text('Connected — leads sync automatically'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('UserHierarchyTree builds hierarchy from otherAccessUsers and filters subtrees safely', () {
+    final users = [
+      StaffUser({'_id': 'sa', 'fullName': 'Root Admin', 'role': {'_id': 'r1', 'name': 'SuperAdmin', 'isSystem': true}}),
+      StaffUser({
+        '_id': 'mgr',
+        'fullName': 'Arun Manager',
+        'role': {'_id': 'r2', 'name': 'Sales Manager'},
+        'otherAccessUsers': [
+          'leaf1',
+          {'_id': 'pending_in_map', 'fullName': 'Deepa Exec', 'role': 'r3'},
+        ],
+      }),
+      StaffUser({'_id': 'leaf1', 'fullName': 'Karthik Exec', 'role': {'_id': 'r3', 'name': 'Sales Executive'}}),
+      StaffUser({'_id': 'solo', 'fullName': 'Bala Solo', 'role': {'_id': 'r4', 'name': 'Accounts Clerk'}}),
+      StaffUser({'_id': 'cust', 'fullName': 'Walk-in', 'role': {'_id': 'rc', 'name': 'Customer'}}),
+    ];
+    final roles = [
+      RoleRecord({'_id': 'r1', 'name': 'SuperAdmin', 'isSystem': true}),
+      RoleRecord({'_id': 'r2', 'name': 'Sales Manager'}),
+      RoleRecord({'_id': 'r3', 'name': 'Sales Executive'}),
+      RoleRecord({'_id': 'r4', 'name': 'Accounts Clerk'}),
+    ];
+
+    expect(hierarchyInitials(''), 'U');
+    expect(hierarchyInitials('Priya'), 'PR');
+    expect(hierarchyInitials('Priya Raman'), 'PR');
+
+    final tree = UserHierarchyTree.build(users, roles);
+    expect(tree.superAdmins.map((u) => u.id), ['sa']);
+    // Only Arun Manager and Bala Solo are direct under SuperAdmin (Karthik is under Arun).
+    expect(tree.topLevelUsers.map((u) => u.id), ['mgr', 'solo']);
+    expect(tree.allExpandableUserIds, ['mgr']);
+    expect(tree.totalSubordinateCount, 3);
+    expect(tree.roleOptions, ['Accounts Clerk', 'Sales Executive', 'Sales Manager']);
+
+    // Filtering by child name retains ancestor manager in visibleTopLevelUsers.
+    expect(tree.visibleTopLevelUsers(search: 'Karthik').map((u) => u.id), ['mgr']);
+    // Filtering by role keeps manager whose subtree contains matching role.
+    expect(tree.visibleTopLevelUsers(roleFilter: 'Sales Executive').map((u) => u.id), ['mgr']);
+    expect(tree.visibleTopLevelUsers(roleFilter: 'Accounts Clerk').map((u) => u.id), ['solo']);
+  });
+
+  testWidgets('UserManagementScreen hierarchy tab renders tree, search, role filter and collapse/expand', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const UserManagementScreen(initialTab: 'hierarchy'),
+      size: const Size(1080, 5200),
+    );
+
+    // KPI cards and SuperAdmin summary match web hierarchy view; Export is hidden, Refresh + New User shown.
+    expect(find.text('TOTAL STAFF USERS'), findsOneWidget);
+    expect(find.byTooltip('Refresh'), findsOneWidget);
+    expect(find.text('New User'), findsOneWidget);
+    expect(find.text('1 Direct User'), findsOneWidget);
+    expect(find.text('2 Total Staff'), findsOneWidget);
+
+    // Tree shows only Name + Role (hides email, phone, EMP ID).
+    expect(find.text('Priya Raman'), findsOneWidget);
+    expect(find.text('Karthik Murugan'), findsOneWidget);
+    expect(find.text('Sales Executive'), findsNWidgets(2));
+    expect(find.text('priya@rpcbuilders.com'), findsNothing);
+    expect(find.text('EMP-0002'), findsNothing);
+
+    // Collapse Priya Raman's accordion -> hides nested Karthik Murugan; expand again -> shows him.
+    await tester.tap(find.text('Priya Raman'));
+    await tester.pumpAndSettle();
+    expect(find.text('Karthik Murugan'), findsNothing);
+    await tester.tap(find.text('Priya Raman'));
+    await tester.pumpAndSettle();
+    expect(find.text('Karthik Murugan'), findsOneWidget);
+
+    // Collapse All / Expand All button toggles entire tree.
+    await tester.tap(find.text('Collapse All'));
+    await tester.pumpAndSettle();
+    expect(find.text('Priya Raman'), findsNothing);
+    expect(find.text('Expand All'), findsOneWidget);
+    await tester.tap(find.text('Expand All'));
+    await tester.pumpAndSettle();
+    expect(find.text('Priya Raman'), findsOneWidget);
+    expect(find.text('Karthik Murugan'), findsOneWidget);
+
+    // Search filters subtree and shows Clear action.
+    await tester.enterText(find.byType(TextField), 'NonExistentPerson');
+    await tester.pumpAndSettle();
+    expect(find.text('No users match your current filters'), findsOneWidget);
+    expect(find.text('Clear'), findsOneWidget);
+
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(find.text('Priya Raman'), findsOneWidget);
+    expect(find.text('Karthik Murugan'), findsOneWidget);
+
+    // Role filter dropdown shows available subordinate roles.
+    await tester.tap(find.text('Filter by Role'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PopupMenuItem<String?>, 'Sales Executive'), findsOneWidget);
+    await tester.tap(find.widgetWithText(PopupMenuItem<String?>, 'Sales Executive'));
+    await tester.pumpAndSettle();
+    expect(find.text('Priya Raman'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

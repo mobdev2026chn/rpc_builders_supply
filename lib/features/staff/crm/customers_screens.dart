@@ -356,16 +356,157 @@ flexibleSpace: const AppBarSkyline(),
                   ),
                 ],
                 columns: [
-                  RecordColumn('Customer ID', _customerCode, width: 120),
-                  RecordColumn('Customer Name', (x) => jsStr(x.raw['name']), width: 160),
-                  RecordColumn('District', (x) => x.district.isEmpty ? '—' : x.district, width: 120),
-                  RecordColumn('Assigned To', (x) => _assignee(x).isEmpty ? 'Unassigned' : _assignee(x), width: 140),
-                  RecordColumn('Status', (x) => x.isActive ? 'Active' : 'Inactive', width: 90),
+                  RecordColumn(
+                    'Customer ID',
+                    _customerCode,
+                    width: 148,
+                    cellBuilder: (ctx, x) => Row(
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(color: ctx.panel.info, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _customerCode(x),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppFonts.mono(size: 12, weight: FontWeight.w700, color: ctx.panel.action),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  RecordColumn(
+                    'Customer Name',
+                    (x) => jsStr(x.raw['name']),
+                    width: 168,
+                    cellBuilder: (ctx, x) => Text(
+                      jsStr(x.raw['name']),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppFonts.panel(size: 12.5, weight: FontWeight.w600, color: ctx.panel.textPrimary),
+                    ),
+                  ),
+                  RecordColumn(
+                    'District',
+                    (x) => x.district.isEmpty ? '—' : x.district,
+                    width: 132,
+                    cellBuilder: (ctx, x) => Row(
+                      children: [
+                        Icon(Icons.location_on_outlined, size: 13, color: ctx.panel.info),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            x.district.isEmpty ? '—' : x.district,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppFonts.panel(size: 12.5, color: ctx.panel.textPrimary),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  RecordColumn(
+                    'Source',
+                    (x) => _customerSourceLabel(x),
+                    width: 118,
+                    cellBuilder: (ctx, x) => Align(
+                      alignment: Alignment.centerLeft,
+                      child: _CustomerSourcePill(customer: x),
+                    ),
+                  ),
+                  RecordColumn(
+                    'Assigned To',
+                    (x) => _assignee(x).isEmpty ? 'Unassigned' : _assignee(x),
+                    width: 136,
+                    cellBuilder: (ctx, x) {
+                      final name = _assignee(x);
+                      return Text(
+                        name.isEmpty ? 'Unassigned' : name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppFonts.panel(
+                          size: 12,
+                          weight: name.isEmpty ? FontWeight.w400 : FontWeight.w500,
+                          color: name.isEmpty ? ctx.panel.textMuted : ctx.panel.textPrimary,
+                        ).copyWith(fontStyle: name.isEmpty ? FontStyle.italic : null),
+                      );
+                    },
+                  ),
+                  RecordColumn(
+                    'Status',
+                    (x) => x.isActive ? 'Active' : 'Inactive',
+                    width: 118,
+                    cellBuilder: (ctx, x) => Align(
+                      alignment: Alignment.centerLeft,
+                      child: _CustomerStatusBadge(
+                        active: x.isActive,
+                        onTap: perms.update
+                            ? () => toggleCustomerStatus(ctx, x, onDone: _reload, inactivityRule: rule)
+                            : null,
+                      ),
+                    ),
+                  ),
                   RecordColumn(
                     'Available Credit',
                     (x) => rupees(customerAvailableCredit(x)),
-                    width: 130,
+                    width: 132,
                     numeric: true,
+                    cellBuilder: (ctx, x) {
+                      final avail = customerAvailableCredit(x);
+                      return Text(
+                        rupees(avail),
+                        textAlign: TextAlign.end,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppFonts.panel(
+                          size: 12.5,
+                          weight: FontWeight.w700,
+                          color: avail > 0 ? ctx.panel.success : ctx.panel.danger,
+                        ),
+                      );
+                    },
+                  ),
+                  RecordColumn(
+                    'Created Date',
+                    (x) => Fmt.date(_customerCreatedDate(x)),
+                    width: 118,
+                    cellBuilder: (ctx, x) => Text(
+                      Fmt.date(_customerCreatedDate(x)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppFonts.panel(size: 12, color: ctx.panel.textPrimary),
+                    ),
+                  ),
+                  RecordColumn(
+                    'Time',
+                    (x) => Fmt.time(x.createdAt),
+                    width: 96,
+                    cellBuilder: (ctx, x) => Text(
+                      Fmt.time(x.createdAt),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppFonts.panel(size: 12, color: ctx.panel.textMuted),
+                    ),
+                  ),
+                  RecordColumn(
+                    'Actions',
+                    (_) => '',
+                    width: 64,
+                    cellBuilder: (ctx, x) => Center(
+                      child: _customerRowMenu(
+                        ctx,
+                        customer: x,
+                        account: _a(x),
+                        perms: perms,
+                        onOpen: _open,
+                        onChanged: _reload,
+                        inactivityRule: rule,
+                      ),
+                    ),
                   ),
                 ],
                 onRowTap: (x) => _open('/staff/customers/${x.id}'),
@@ -406,6 +547,120 @@ flexibleSpace: const AppBarSkyline(),
 }
 
 String _assignee(CustomerRecord x) => jsStr(x.raw['assignedTo']).trim();
+
+DateTime? _customerCreatedDate(CustomerRecord x) =>
+    x.createdAt ?? dateOrNull(x.raw, const ['customerDate']);
+
+String _customerSourceLabel(CustomerRecord x) {
+  final tag = customerSourceTag(x.raw);
+  return tag.isEmpty ? 'Website' : tag;
+}
+
+String _customerPaymentPath(CustomerRecord cust, CustomerAccount account) {
+  final orderId = customerPaymentOrderId(account);
+  return orderId != null ? '/staff/payments/order/$orderId' : '/staff/customers/${cust.id}?pay=1';
+}
+
+Widget _customerRowMenu(
+  BuildContext context, {
+  required CustomerRecord customer,
+  required CustomerAccount account,
+  required CustomerPerms perms,
+  required Future<void> Function(String path, {Object? extra}) onOpen,
+  required Future<void> Function() onChanged,
+  String? inactivityRule,
+}) {
+  final payments = _customerPaymentPath(customer, account);
+  return crmMenu(context, [
+    CrmMenuItem(
+      'View Products',
+      Icons.inventory_2_outlined,
+      () => showCustomerProductsSheet(context, customer, account),
+    ),
+    CrmMenuItem('Payment Details', Icons.receipt_long_outlined, () => onOpen(payments)),
+    CrmMenuItem('Update Payment', Icons.payments_outlined, () => onOpen(payments)),
+    if (perms.update)
+      CrmMenuItem(
+        'Edit Customer',
+        Icons.edit_outlined,
+        () => onOpen('/staff/customers/${customer.id}/edit', extra: customer),
+      ),
+    if (perms.update)
+      CrmMenuItem(
+        customer.isActive ? 'Mark Inactive' : 'Mark Active',
+        customer.isActive ? Icons.block_rounded : Icons.check_circle_outline,
+        () => toggleCustomerStatus(context, customer, onDone: onChanged, inactivityRule: inactivityRule),
+      ),
+    if (perms.delete)
+      CrmMenuItem(
+        'Delete Customer',
+        Icons.delete_outline_rounded,
+        () => deleteCustomerFlow(context, customer, outstanding: account.balanceAmount, onDone: onChanged),
+        destructive: true,
+      ),
+  ]);
+}
+
+class _CustomerStatusBadge extends StatelessWidget {
+  const _CustomerStatusBadge({required this.active, this.onTap});
+  final bool active;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    final fg = active ? c.success : c.danger;
+    final bg = active
+        ? (c.isDark ? c.success.withValues(alpha: 0.18) : const Color(0xFFF0FDF4))
+        : (c.isDark ? c.danger.withValues(alpha: 0.18) : const Color(0xFFFEF2F2));
+    final border = active
+        ? (c.isDark ? c.success.withValues(alpha: 0.35) : const Color(0xFFBBF7D0))
+        : (c.isDark ? c.danger.withValues(alpha: 0.35) : const Color(0xFFFECACA));
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(active ? Icons.check_circle_rounded : Icons.block_rounded, size: 12, color: fg),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              active ? 'Active' : 'Inactive',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppFonts.panel(size: 11.5, weight: FontWeight.w600, color: fg),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return InkWell(borderRadius: BorderRadius.circular(20), onTap: onTap, child: pill);
+  }
+}
+
+class _CustomerSourcePill extends StatelessWidget {
+  const _CustomerSourcePill({required this.customer});
+  final CustomerRecord customer;
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = customer.raw;
+    final key = customerSourceKey(raw);
+    final label = _customerSourceLabel(customer);
+    final color = switch (key) {
+      'agent' => const Color(0xFF0891B2),
+      'referel' => context.panel.success,
+      _ => context.panel.info,
+    };
+    return Pill(label, color: color, dense: true);
+  }
+}
 
 /// Customer ID cell: the code, else the first 10 id characters, else CUST-001.
 String _customerCode(CustomerRecord x) {
@@ -548,16 +803,11 @@ class _CustomerCard extends StatelessWidget {
                   children: [
                     if (cust.customerId.isNotEmpty)
                       Text(cust.customerId, style: AppFonts.mono(size: 11.5, color: c.textMuted)),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(99),
+                    _CustomerStatusBadge(
+                      active: cust.isActive,
                       onTap: perms.update
                           ? () => toggleCustomerStatus(context, cust, onDone: onChanged, inactivityRule: inactivityRule)
                           : null,
-                      child: Pill(
-                        cust.isActive ? 'Active' : 'Inactive',
-                        color: cust.isActive ? c.success : c.danger,
-                        dense: true,
-                      ),
                     ),
                     Pill(account.status, color: payColor, dense: true),
                     if (sourceTag.isNotEmpty) Pill(sourceTag, color: isAgent ? c.info : c.textMuted, dense: true),
@@ -595,34 +845,15 @@ class _CustomerCard extends StatelessWidget {
               ],
             ),
           ),
-          crmMenu(context, [
-            CrmMenuItem(
-              'View Products',
-              Icons.inventory_2_outlined,
-              () => showCustomerProductsSheet(context, cust, account),
-            ),
-            CrmMenuItem('Payment Details', Icons.receipt_long_outlined, () => onOpen(payments)),
-            CrmMenuItem('Update Payment', Icons.payments_outlined, () => onOpen(payments)),
-            if (perms.update)
-              CrmMenuItem(
-                'Edit Customer',
-                Icons.edit_outlined,
-                () => onOpen('/staff/customers/${cust.id}/edit', extra: cust),
-              ),
-            if (perms.update)
-              CrmMenuItem(
-                cust.isActive ? 'Mark Inactive' : 'Mark Active',
-                cust.isActive ? Icons.block_rounded : Icons.check_circle_outline,
-                () => toggleCustomerStatus(context, cust, onDone: onChanged, inactivityRule: inactivityRule),
-              ),
-            if (perms.delete)
-              CrmMenuItem(
-                'Delete Customer',
-                Icons.delete_outline_rounded,
-                () => deleteCustomerFlow(context, cust, outstanding: account.balanceAmount, onDone: onChanged),
-                destructive: true,
-              ),
-          ]),
+          _customerRowMenu(
+            context,
+            customer: cust,
+            account: account,
+            perms: perms,
+            onOpen: onOpen,
+            onChanged: onChanged,
+            inactivityRule: inactivityRule,
+          ),
         ],
       ),
     );

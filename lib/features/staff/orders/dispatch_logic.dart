@@ -76,6 +76,19 @@ List<Json> quotationsOf(Json e) {
   return asJsonList(pick(e, 'dispatchDetails.vendorQuotations'));
 }
 
+/// Maximum allowed delivery charge across selected orders
+/// (matches Web `DispatchModal.jsx` `maxDeliveryCharge`).
+num? dispatchMaxDeliveryCharge(List<Json> selectedOrders) {
+  if (selectedOrders.isEmpty) return null;
+  double total = 0;
+  for (final o in selectedOrders) {
+    final raw = firstTruthy(o, const ['totalAmount', 'sellingPrice', 'amount', 'subtotal']);
+    final v = jsNumber(raw);
+    if (v.isFinite) total += v;
+  }
+  return cleanNum((total * 100).round() / 100);
+}
+
 /// Initial delivery charge of an order / dispatch record (web h6).
 num initialDeliveryCharge(Json e) {
   for (final p in const ['deliveryCharge', 'dispatchDetails.deliveryCharge', 'dispatchDetails.charges', 'charges']) {

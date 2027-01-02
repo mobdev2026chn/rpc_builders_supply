@@ -644,6 +644,272 @@ List<CustomerActivity> customerActivityLog(
   return (tagBlue, Icons.history_rounded);
 }
 
+// ─── Ordered Products tree (Web `CustomerDetail.jsx` Ordered Products tab) ──
+
+enum OrderedProductFilter { all, primary, secondary, bought }
+
+class OrderedProductItem {
+  const OrderedProductItem({
+    required this.key,
+    required this.name,
+    required this.category,
+    required this.subCategory,
+    required this.productType,
+    required this.bought,
+    required this.buyCount,
+    required this.totalQty,
+  });
+
+  final String key;
+  final String name;
+  final String category;
+  final String subCategory;
+  final String productType; // 'primary' | 'secondary'
+  final bool bought;
+  final int buyCount;
+  final num totalQty;
+}
+
+class OrderedProductSubcategory {
+  const OrderedProductSubcategory({
+    required this.key,
+    required this.name,
+    required this.products,
+    required this.productCount,
+    required this.boughtProductCount,
+    required this.bought,
+    required this.buyCount,
+    required this.totalQty,
+  });
+
+  final String key;
+  final String name;
+  final List<OrderedProductItem> products;
+  final int productCount;
+  final int boughtProductCount;
+  final bool bought;
+  final int buyCount;
+  final num totalQty;
+}
+
+class OrderedProductCategory {
+  const OrderedProductCategory({
+    required this.key,
+    required this.name,
+    required this.subcategories,
+    required this.productCount,
+    required this.boughtProductCount,
+    required this.bought,
+    required this.buyCount,
+    required this.totalQty,
+  });
+
+  final String key;
+  final String name;
+  final List<OrderedProductSubcategory> subcategories;
+  final int productCount;
+  final int boughtProductCount;
+  final bool bought;
+  final int buyCount;
+  final num totalQty;
+}
+
+class CustomerOrderedProductsSummary {
+  const CustomerOrderedProductsSummary({
+    required this.activeOrderCount,
+    required this.allCount,
+    required this.primaryCount,
+    required this.secondaryCount,
+    required this.boughtCount,
+    required this.categories,
+    required this.expandableKeys,
+  });
+
+  final int activeOrderCount;
+  final int allCount;
+  final int primaryCount;
+  final int secondaryCount;
+  final int boughtCount;
+  final List<OrderedProductCategory> categories;
+  final List<String> expandableKeys;
+}
+
+/// Computes the Web CustomerDetail `Ordered Products` hierarchy:
+/// Category → Subcategory → Product, counting non-cancelled customer orders
+/// synced with the product catalog (`GET /products`).
+CustomerOrderedProductsSummary buildCustomerOrderedProducts({
+  required List<OrderRecord> orders,
+  required List<ProductOption> catalog,
+  OrderedProductFilter filter = OrderedProductFilter.all,
+}) {
+  final activeOrders = orders.where((o) => jsText(o.raw['status']).toLowerCase() != 'cancelled').toList();
+
+  final stats = <String, ({String name, int buyCount, num totalQty})>{};
+  for (final so in activeOrders) {
+    final seenInOrder = <String>{};
+    for (final it in so.items) {
+      final rawName = jsOr(it, const ['name', 'productName', 'product']).trim();
+      if (rawName.isEmpty) continue;
+      final key = rawName.toLowerCase();
+      final prev = stats[key] ?? (name: rawName, buyCount: 0, totalQty: 0);
+      final addedBuy = seenInOrder.add(key) ? 1 : 0;
+      final q = jsNum(it['quantity']);
+      final qtyToAdd = q != 0 ? q : 1;
+      stats[key] = (name: prev.name, buyCount: prev.buyCount + addedBuy, totalQty: prev.totalQty + qtyToAdd);
+    }
+  }
+
+  final rowsMap = <String, OrderedProductItem>{};
+  for (final p in catalog) {
+    final raw = p.raw;
+    final pName = jsOr(raw, const ['productName', 'name', 'title']).trim();
+    if (pName.isEmpty) continue;
+    final key = pName.toLowerCase();
+    if (rowsMap.containsKey(key)) continue;
+    final stat = stats[key];
+    final rawCat = raw['productCategory'] ??
+        (raw['category'] is Map
+            ? asJson(raw['category'])['Title'] ??
+                asJson(raw['category'])['title'] ??
+                asJson(raw['category'])['name']
+            : raw['category']);
+    final cat = jsText(rawCat).trim().isNotEmpty ? jsText(rawCat).trim() : 'General';
+    final sub = jsOr(raw, const ['subCategory', 'productSubCategory', 'subcategory'], 'General').trim();
+    final type = jsText(raw['productType']).toLowerCase().trim() == 'secondary' ? 'secondary' : 'primary';
+    final buyCount = stat?.buyCount ?? 0;
+    rowsMap[key] = OrderedProductItem(
+      key: key,
+      name: pName,
+      category: cat.isEmpty ? 'General' : cat,
+      subCategory: sub.isEmpty ? 'General' : sub,
+      productType: type,
+      bought: buyCount > 0,
+      buyCount: buyCount,
+      totalQty: stat?.totalQty ?? 0,
+    );
+  }
+
+  for (final entry in stats.entries) {
+    if (rowsMap.containsKey(entry.key)) continue;
+    rowsMap[entry.key] = OrderedProductItem(
+      key: entry.key,
+      name: entry.value.name,
+      category: 'Ordered Item',
+      subCategory: 'General',
+      productType: 'primary',
+      bought: true,
+      buyCount: entry.value.buyCount,
+      totalQty: entry.value.totalQty,
+    );
+  }
+
+  final allRows = rowsMap.values.toList()
+    ..sort((a, b) {
+      final byCount = b.buyCount.compareTo(a.buyCount);
+      return byCount != 0 ? byCount : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+  final displayRows = switch (filter) {
+    OrderedProductFilter.all => allRows,
+    OrderedProductFilter.primary => allRows.where((r) => r.productType == 'primary').toList(),
+    OrderedProductFilter.secondary => allRows.where((r) => r.productType == 'secondary').toList(),
+    OrderedProductFilter.bought => allRows.where((r) => r.bought).toList(),
+  };
+
+  final catBuckets = <String, ({String name, Map<String, ({String name, List<OrderedProductItem> products})> subs})>{};
+  for (final r in displayRows) {
+    final catKey = 'cat:${r.category.toLowerCase()}';
+    final subKey = 'sub:${r.category.toLowerCase()}::${r.subCategory.toLowerCase()}';
+    final catNode = catBuckets.putIfAbsent(catKey, () => (name: r.category, subs: {}));
+    final subNode = catNode.subs.putIfAbsent(subKey, () => (name: r.subCategory, products: []));
+    subNode.products.add(r);
+  }
+
+  final expandableKeys = <String>[];
+  final categories = <OrderedProductCategory>[];
+  for (final catEntry in catBuckets.entries) {
+    final subs = <OrderedProductSubcategory>[];
+    for (final subEntry in catEntry.value.subs.entries) {
+      final prods = [...subEntry.value.products]
+        ..sort((a, b) {
+          final byCount = b.buyCount.compareTo(a.buyCount);
+          return byCount != 0 ? byCount : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+      final boughtCount = prods.where((p) => p.bought).length;
+      final buyCount = prods.fold<int>(0, (s, p) => s + p.buyCount);
+      final totalQty = prods.fold<num>(0, (s, p) => s + p.totalQty);
+      expandableKeys.add(subEntry.key);
+      subs.add(
+        OrderedProductSubcategory(
+          key: subEntry.key,
+          name: subEntry.value.name,
+          products: prods,
+          productCount: prods.length,
+          boughtProductCount: boughtCount,
+          bought: boughtCount > 0,
+          buyCount: buyCount,
+          totalQty: totalQty,
+        ),
+      );
+    }
+    subs.sort((a, b) {
+      final byCount = b.buyCount.compareTo(a.buyCount);
+      return byCount != 0 ? byCount : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    final productCount = subs.fold<int>(0, (s, n) => s + n.productCount);
+    final boughtCount = subs.fold<int>(0, (s, n) => s + n.boughtProductCount);
+    final buyCount = subs.fold<int>(0, (s, n) => s + n.buyCount);
+    final totalQty = subs.fold<num>(0, (s, n) => s + n.totalQty);
+    expandableKeys.add(catEntry.key);
+    categories.add(
+      OrderedProductCategory(
+        key: catEntry.key,
+        name: catEntry.value.name,
+        subcategories: subs,
+        productCount: productCount,
+        boughtProductCount: boughtCount,
+        bought: boughtCount > 0,
+        buyCount: buyCount,
+        totalQty: totalQty,
+      ),
+    );
+  }
+  categories.sort((a, b) {
+    final byCount = b.buyCount.compareTo(a.buyCount);
+    return byCount != 0 ? byCount : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  });
+
+  return CustomerOrderedProductsSummary(
+    activeOrderCount: activeOrders.length,
+    allCount: allRows.length,
+    primaryCount: allRows.where((r) => r.productType == 'primary').length,
+    secondaryCount: allRows.where((r) => r.productType == 'secondary').length,
+    boughtCount: allRows.where((r) => r.bought).length,
+    categories: categories,
+    expandableKeys: expandableKeys,
+  );
+}
+
+/// Mirrors Web `buildGoogleMapsHref` for Location URL in Customer Overview.
+String customerGoogleMapsHref(String rawLocationUrl, [String fallbackQuery = '']) {
+  final raw = rawLocationUrl.trim();
+  if (raw.isNotEmpty) {
+    if (RegExp(r'^https?://', caseSensitive: false).hasMatch(raw)) return raw;
+    if (RegExp(
+      r'^(www\.|google\.com/|maps\.google\.|goo\.gl/|maps\.app\.goo\.gl/)',
+      caseSensitive: false,
+    ).hasMatch(raw)) {
+      return 'https://$raw';
+    }
+    return 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(raw)}';
+  }
+  final fallback = fallbackQuery.trim();
+  if (fallback.isNotEmpty) {
+    return 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(fallback)}';
+  }
+  return '';
+}
+
 // ─── Page data ────────────────────────────────────────────────────────────────
 
 /// Everything the Customer detail tabs read: the customer, its orders and
@@ -655,15 +921,19 @@ class CustomerDetailData {
     this.orders = const [],
     this.rfqs = const [],
     this.allRfqs = const [],
+    this.products = const [],
     this.ordersError,
     this.rfqsError,
+    this.productsError,
   });
   final CustomerRecord customer;
   final List<OrderRecord> orders;
   final List<RfqRecord> rfqs;
   final List<RfqRecord> allRfqs;
+  final List<ProductOption> products;
   final String? ordersError;
   final String? rfqsError;
+  final String? productsError;
 
   /// Current Orders (web `qr`) and Order History (web `Jr`).
   List<OrderRecord> get currentOrders => orders.where((o) => !orderInHistory(o.raw)).toList();

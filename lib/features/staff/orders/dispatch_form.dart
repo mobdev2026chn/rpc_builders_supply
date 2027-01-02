@@ -396,6 +396,8 @@ class _DispatchFormScreenState extends State<DispatchFormScreen> {
 
   bool get _ordersPage => !widget.strict;
 
+  num? get _maxDeliveryCharge => dispatchMaxDeliveryCharge([for (final o in widget.orders) _orderRow(o)]);
+
   Json get _firstRaw {
     final r = widget.record;
     if (r != null) return r.raw;
@@ -647,6 +649,12 @@ class _DispatchFormScreenState extends State<DispatchFormScreen> {
     final c = context.panel;
     final chosen = _chosen;
     final quoted = _quotedCount;
+    final maxCharge = _maxDeliveryCharge;
+    final chargesHelper = maxCharge == null
+        ? null
+        : maxCharge == 0
+        ? 'Order Amount is ₹0 — Delivery Charge cannot exceed ₹0.'
+        : 'Max allowed: ₹${Fmt.number(maxCharge)}';
     final digits = [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)];
     return Scaffold(
       appBar: AppBar(title: LiveTitle(Text(widget.title)), flexibleSpace: const AppBarSkyline()),
@@ -789,9 +797,18 @@ class _DispatchFormScreenState extends State<DispatchFormScreen> {
                   controller: _charges,
                   label: 'Delivery Charge (₹)',
                   hint: '0',
+                  helper: chargesHelper,
                   icon: Icons.currency_rupee_rounded,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                  validator: (v) {
+                    final numVal = num.tryParse(v.replaceAll(',', '').trim()) ?? 0;
+                    if (numVal < 0) return 'Delivery charge cannot be negative';
+                    if (maxCharge != null && numVal > maxCharge) {
+                      return 'Delivery charge cannot exceed Order Amount (₹${Fmt.number(maxCharge)})';
+                    }
+                    return null;
+                  },
                 ),
               ],
             ),
@@ -847,8 +864,9 @@ extension on String {
 class _WebField extends StatelessWidget {
   const _WebField({
     required this.controller,
-    required this.label,
+    this.label,
     this.hint,
+    this.helper,
     this.icon,
     this.requiredMessage,
     this.validator,
@@ -863,8 +881,9 @@ class _WebField extends StatelessWidget {
   });
 
   final TextEditingController controller;
-  final String label;
+  final String? label;
   final String? hint;
+  final String? helper;
   final IconData? icon;
   final String? requiredMessage;
   final String? Function(String value)? validator;
@@ -890,6 +909,8 @@ class _WebField extends StatelessWidget {
     decoration: InputDecoration(
       labelText: requiredMessage == null ? label : '$label *',
       hintText: hint,
+      helperText: helper,
+      helperMaxLines: 2,
       alignLabelWithHint: maxLines > 1,
       prefixIcon: icon == null ? null : Icon(icon, size: 20),
       suffixIcon: suffix,

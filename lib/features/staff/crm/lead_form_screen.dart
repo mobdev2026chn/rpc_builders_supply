@@ -51,8 +51,10 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
   final _leadIdCtrl = TextEditingController();
   final _name = TextEditingController();
   final _mobile = TextEditingController();
+  final _companyCtrl = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _confirmPassword = TextEditingController();
   final _locationUrl = TextEditingController();
   final _pincode = TextEditingController();
   final _address = TextEditingController();
@@ -97,7 +99,10 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
   String? _customerCategory;
   String? _customerType;
   String? _productCategoryType;
+  String? _productCategory;
+  String? _productSubCategory;
   List<String> _products = [];
+  String _stage = 'Untouched';
   final List<CrmContactRow> _contacts = [];
 
   LeadFormEnums _enums = const LeadFormEnums();
@@ -141,8 +146,10 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
       _leadIdCtrl,
       _name,
       _mobile,
+      _companyCtrl,
       _email,
       _password,
+      _confirmPassword,
       _locationUrl,
       _pincode,
       _address,
@@ -283,8 +290,10 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
     _dob = f.dob;
     _mobile.text = f.mobile;
     _companyName = f.leadProfession.isEmpty ? null : f.leadProfession;
+    _companyCtrl.text = f.leadProfession;
     _email.text = f.email;
     _password.text = '';
+    _confirmPassword.text = '';
     _locationUrl.text = f.locationUrl;
     _address.text = f.address;
     _district = f.district;
@@ -300,6 +309,7 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
     _assignedTo = f.assignedTo;
     _vendor = f.assignedVendor;
     _priority = f.priority;
+    _stage = f.status;
     _requirement.text = f.requirement;
     _images
       ..clear()
@@ -309,6 +319,8 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
     _customerCategory = f.customerCategory;
     _customerType = f.customerType;
     _productCategoryType = f.productCategoryType;
+    _productCategory = f.productCategory;
+    _productSubCategory = f.productSubCategory;
     _products = [...f.products];
     for (final r in _contacts) {
       r.dispose();
@@ -599,6 +611,7 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
         _followUpError != null ||
         _districtError != null ||
         _companyError != null ||
+        _staffError != null ||
         _phoneError != null) {
       showSnack(context, 'Please fix the highlighted fields before saving.');
       return;
@@ -653,7 +666,7 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
         customerName: _name.text,
         dob: _dob,
         mobile: _mobile.text,
-        leadProfession: _companyName ?? '',
+        leadProfession: _customerCategory == 'Company' ? (_companyName ?? '') : _companyCtrl.text,
         email: _email.text,
         password: _password.text,
         leadDate: _leadDate,
@@ -665,6 +678,7 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
         agentName: _agentName,
         assignedVendor: _vendor,
         priority: _matchItem(_enums.priorities, _priority),
+        status: _matchItem(_enums.statuses, _stage),
         locationUrl: _locationUrl.text,
         district: _district,
         address: _address.text,
@@ -679,6 +693,8 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
         customerCategory: _customerCategory,
         customerType: _customerType,
         productCategoryType: _productCategoryType,
+        productCategory: _productCategory,
+        productSubCategory: _productSubCategory,
         products: _products,
         additionalContacts: _contacts,
       ),
@@ -707,6 +723,12 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
   String? get _companyError => _submitted && _customerCategory == 'Company' && (_companyName ?? '').isEmpty
       ? 'Please select a company name'
       : null;
+
+  String? get _staffError {
+    if (!_submitted || (_assignedTo ?? '').isNotEmpty) return null;
+    if (_isSalesStaff && !leadFormIsAgentOrReferralSource(_source)) return null;
+    return 'Please select assigned staff';
+  }
 
   /// The Company Name option of the saved name (its "Name (companyId)" label
   /// shows; an unknown name shows as typed).
@@ -764,12 +786,20 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
     final restriction = _restriction;
     final restricted = restriction.isRestricted;
     final company = _company;
-    final productNames = crmProductNamesOfType(_productDocs, _productCategoryType);
+    final productCategories = crmProductCategoriesOfType(_productDocs, _productCategoryType);
+    final productSubCategories = crmProductSubCategoriesOf(_productDocs, _productCategoryType, _productCategory);
+    final productNames = crmProductNamesOfType(
+      _productDocs,
+      _productCategoryType,
+      category: _productCategory,
+      subCategory: _productSubCategory,
+    );
     final staff = _staffChoices;
     final assignee = leadFormFindStaff(staff, _assignedTo);
     final sources = _sourceOptions;
     final leadTypes = _itemsWith(_enums.leadTypes, _matchItem(_enums.leadTypes, _leadType));
     final priorities = _itemsWith(_enums.priorities, _matchItem(_enums.priorities, _priority));
+    final statuses = _itemsWith(_enums.statuses, _matchItem(_enums.statuses, _stage));
     final day = DateFormat('dd-MM-yyyy');
     final lockedDistrict = restriction.original['district'] ?? '';
     // A Column (not a lazy ListView) so every field is built and validated on
@@ -800,6 +830,154 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
                   clearable: false,
                   onChanged: (d) => setState(() => _leadDate = d ?? _leadDate),
                 ),
+                PanelDropdown<String>(
+                  label: 'Customer Category',
+                  value: _customerCategory,
+                  items: crmCustomerCategories,
+                  required: true,
+                  requiredMessage: 'Please select customer category',
+                  hint: 'Select customer category',
+                  icon: Icons.groups_outlined,
+                  onChanged: (v) => setState(() {
+                    _customerCategory = v;
+                    // Clear company & incompatible type when category changes (AddLead.jsx).
+                    _companyName = null;
+                    _companyCtrl.clear();
+                    if (_customerType != null && !crmCustomerTypesFor(v).contains(_customerType)) {
+                      _customerType = null;
+                    }
+                  }),
+                ),
+                TextFormField(
+                  controller: _name,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Customer Name *',
+                    hintText: 'Enter customer name',
+                    prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
+                  ),
+                  validator: (v) => (v ?? '').trim().isEmpty ? 'Please enter customer name' : null,
+                ),
+                PanelDropdown<String>(
+                  key: ValueKey('ctype-$_customerCategory-$_customerType'),
+                  label: 'Customer Type',
+                  value: _customerType,
+                  items: crmCustomerTypesFor(_customerCategory),
+                  required: true,
+                  requiredMessage: 'Please select customer type',
+                  hint: _customerCategory == null ? 'Select category first' : 'Select customer type',
+                  icon: Icons.badge_outlined,
+                  onChanged: (v) => setState(() => _customerType = v),
+                ),
+                if (_customerCategory == 'Company') ...[
+                  PickerField(
+                    label: 'Company Name',
+                    text: company == null ? (_companyName ?? '') : crmCompanyLabel(company),
+                    icon: Icons.business_outlined,
+                    required: true,
+                    errorText: _companyError,
+                    onTap: () async {
+                      if (_companiesLoading) {
+                        showSnack(context, 'Loading companies...');
+                        return;
+                      }
+                      if (_companies.isEmpty) {
+                        showSnack(context, 'No companies found');
+                        return;
+                      }
+                      final v = await pickOne<Json>(
+                        context,
+                        title: 'Select company',
+                        options: _companies,
+                        selected: company,
+                        labelOf: crmCompanyLabel,
+                      );
+                      if (v != null) setState(() => _companyName = str(v, const ['name']));
+                    },
+                  ),
+                  if ((_companyName ?? '').isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => setState(() => _companyName = null),
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        label: const Text('Clear'),
+                      ),
+                    ),
+                ] else
+                  TextFormField(
+                    controller: _companyCtrl,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Company Name',
+                      hintText: 'Enter company name',
+                      prefixIcon: Icon(Icons.business_outlined, size: 20),
+                    ),
+                  ),
+                _DateInput(
+                  label: 'Customer Date of Birth',
+                  value: _dob,
+                  format: day,
+                  hint: 'Select date of birth',
+                  icon: Icons.cake_outlined,
+                  lastDate: DateTime.now(),
+                  firstDate: DateTime(1900),
+                  onChanged: (d) => setState(() => _dob = d),
+                ),
+                TextFormField(
+                  controller: _mobile,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(10),
+                  ],
+                  onChanged: _onMobileChanged,
+                  decoration: InputDecoration(
+                    labelText: 'Mobile Number *',
+                    hintText: 'Enter 10-digit mobile number',
+                    prefixIcon: const Icon(RpcIcons.call, size: 20),
+                    errorText: _phoneError,
+                    errorMaxLines: 3,
+                    suffixIcon: _checkingPhone ? const _Spinner() : null,
+                  ),
+                  validator: (v) => leadFormMobileError((v ?? '').trim()),
+                ),
+                TextFormField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Lead Email',
+                    hintText: 'Enter email address',
+                    prefixIcon: Icon(RpcIcons.mail, size: 20),
+                    errorMaxLines: 2,
+                  ),
+                  validator: (v) => leadFormEmailError(v ?? '', _password.text),
+                ),
+                PanelTextField(
+                  controller: _password,
+                  label: widget.isEdit ? 'Lead Password (Optional)' : 'Lead Password',
+                  hint: widget.isEdit ? 'Leave blank to retain password' : 'Enter portal password',
+                  icon: Icons.lock_outline_rounded,
+                  obscureText: true,
+                  validator: (v) => v.length < 6 ? 'Password must be at least 6 characters' : null,
+                ),
+                TextFormField(
+                  controller: _confirmPassword,
+                  obscureText: true,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Lead Confirm Password',
+                    hintText: 'Confirm portal password',
+                    prefixIcon: Icon(Icons.lock_outline_rounded, size: 20),
+                  ),
+                  validator: (v) => leadFormConfirmPasswordError(_password.text, v ?? ''),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _Group(
+              children: [
                 PickerField(
                   label: 'Lead Source',
                   text: _sourceText(sources),
@@ -839,7 +1017,6 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
                     itemLabel: (v) => v == 'yes' ? 'Yes' : 'No',
                     onChanged: (v) => setState(() => _convertToCustomer = v ?? 'no'),
                   ),
-                // Live Marketing leads: Construction Stage, Rating, Site Photo.
                 if (crmIsLiveMarketing(_source))
                   CrmLiveMarketingFields(
                     stage: _constructionStage,
@@ -849,171 +1026,6 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
                     onRemovePhoto: () => setState(() => _sitePhoto = ''),
                     uploading: _sitePhotoUploading,
                     enabled: !_saving,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _Group(
-              children: [
-                TextFormField(
-                  controller: _name,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Customer Name *',
-                    hintText: 'Enter customer name',
-                    prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
-                  ),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Please enter customer name' : null,
-                ),
-                _DateInput(
-                  label: 'Date of Birth',
-                  value: _dob,
-                  format: day,
-                  hint: 'Select date of birth',
-                  icon: Icons.cake_outlined,
-                  lastDate: DateTime.now(),
-                  firstDate: DateTime(1900),
-                  onChanged: (d) => setState(() => _dob = d),
-                ),
-                TextFormField(
-                  controller: _mobile,
-                  keyboardType: TextInputType.phone,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(10),
-                  ],
-                  onChanged: _onMobileChanged,
-                  decoration: InputDecoration(
-                    labelText: 'Mobile Number *',
-                    hintText: 'Enter 10-digit mobile number',
-                    prefixIcon: const Icon(RpcIcons.call, size: 20),
-                    errorText: _phoneError,
-                    errorMaxLines: 3,
-                    suffixIcon: _checkingPhone ? const _Spinner() : null,
-                  ),
-                  validator: (v) => leadFormMobileError((v ?? '').trim()),
-                ),
-                // Company Name: GET /companies, value = the company's name;
-                // required only for the Company category.
-                PickerField(
-                  label: 'Company Name',
-                  text: company == null ? (_companyName ?? '') : crmCompanyLabel(company),
-                  icon: Icons.business_outlined,
-                  required: _customerCategory == 'Company',
-                  errorText: _companyError,
-                  onTap: () async {
-                    if (_companiesLoading) {
-                      showSnack(context, 'Loading companies...');
-                      return;
-                    }
-                    if (_companies.isEmpty) {
-                      showSnack(context, 'No companies found');
-                      return;
-                    }
-                    final v = await pickOne<Json>(
-                      context,
-                      title: 'Select company',
-                      options: _companies,
-                      selected: company,
-                      labelOf: crmCompanyLabel,
-                    );
-                    if (v != null) setState(() => _companyName = str(v, const ['name']));
-                  },
-                ),
-                if ((_companyName ?? '').isNotEmpty)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => _companyName = null),
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Clear'),
-                    ),
-                  ),
-                TextFormField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Lead Email',
-                    hintText: 'Enter email address',
-                    prefixIcon: Icon(RpcIcons.mail, size: 20),
-                    errorMaxLines: 2,
-                  ),
-                  validator: (v) => leadFormEmailError(v ?? '', _password.text),
-                ),
-                PanelTextField(
-                  controller: _password,
-                  label: widget.isEdit ? 'Lead Password (Optional)' : 'Lead Password',
-                  hint: widget.isEdit ? 'Leave blank to retain password' : 'Enter portal password',
-                  icon: Icons.lock_outline_rounded,
-                  obscureText: true,
-                  validator: (v) => v.length < 6 ? 'Password must be at least 6 characters' : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _Group(
-              children: [
-                PickerField(
-                  label: 'Assigned Staff',
-                  text: assignee?.label ?? _assignedTo ?? '',
-                  icon: Icons.support_agent_outlined,
-                  // Disabled only by a matching rule; Sales & Purchase staff
-                  // may pick, but their own leads still save to themselves.
-                  enabled: rule == null,
-                  helper: rule != null ? 'Frozen by Lead Assignment Rule (${rule.userName})' : null,
-                  onTap: () async {
-                    if (staff.isEmpty) {
-                      showSnack(context, 'No staff found');
-                      return;
-                    }
-                    final v = await pickOne<LeadStaffChoice>(
-                      context,
-                      title: 'Assign staff',
-                      options: staff,
-                      selected: assignee,
-                      labelOf: (s) => s.label,
-                      subtitleOf: (s) => s.email,
-                    );
-                    if (v != null) setState(() => _assignedTo = v.value);
-                  },
-                ),
-                if ((_assignedTo ?? '').isNotEmpty && rule == null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => _assignedTo = null),
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Clear'),
-                    ),
-                  ),
-                PickerField(
-                  label: 'Assign Vendor',
-                  text: _vendor ?? '',
-                  icon: Icons.storefront_outlined,
-                  onTap: () async {
-                    if (_vendors.isEmpty) {
-                      showSnack(context, 'No vendors found');
-                      return;
-                    }
-                    final v = await pickOne<String>(
-                      context,
-                      title: 'Select vendor',
-                      options: _vendors,
-                      selected: _vendor,
-                      labelOf: (s) => s,
-                    );
-                    if (v != null) setState(() => _vendor = v);
-                  },
-                ),
-                if (_vendor != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => setState(() => _vendor = null),
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Clear'),
-                    ),
                   ),
                 WebDropdownField<String>(
                   key: ValueKey('priority-${priorities.join()}'),
@@ -1039,83 +1051,121 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
                   onChanged: (v) => setState(() => _priority = v ?? _priority),
                   validator: (v) => v == null ? 'Select lead priority' : null,
                 ),
-                PanelDropdown<String>(
-                  label: 'Customer Category',
-                  value: _customerCategory,
-                  items: crmCustomerCategories,
-                  required: true,
-                  requiredMessage: 'Please select customer category',
-                  hint: 'Select customer category',
-                  icon: Icons.groups_outlined,
-                  onChanged: (v) => setState(() {
-                    _customerCategory = v;
-                    // A type that does not belong to the new category is cleared.
-                    if (_customerType != null && !crmCustomerTypesFor(v).contains(_customerType)) {
-                      _customerType = null;
-                    }
-                  }),
-                ),
-                PanelDropdown<String>(
-                  label: 'Customer Type',
-                  value: _customerType,
-                  items: crmCustomerTypesFor(_customerCategory),
-                  required: true,
-                  requiredMessage: 'Please select customer type',
-                  hint: _customerCategory == null ? 'Select category first' : 'Select customer type',
-                  icon: Icons.badge_outlined,
-                  onChanged: (v) => setState(() => _customerType = v),
-                ),
-                PanelDropdown<String>(
-                  label: 'Product Category Type',
-                  value: _productCategoryType,
-                  items: crmProductCategoryTypes,
-                  itemLabel: crmProductCategoryTypeLabel,
-                  hint: 'Select primary / secondary',
-                  icon: Icons.category_outlined,
-                  onChanged: (v) {
-                    if (v == _productCategoryType) return;
-                    setState(() {
-                      _productCategoryType = v;
-                      _products = [];
-                    });
-                  },
-                ),
-                if (_productCategoryType != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => setState(() {
-                        _productCategoryType = null;
+                if (!crmIsLiveMarketing(_source)) ...[
+                  PanelDropdown<String>(
+                    label: 'Product Category Type',
+                    value: _productCategoryType,
+                    items: crmProductCategoryTypes,
+                    itemLabel: crmProductCategoryTypeLabel,
+                    hint: 'Select primary / secondary',
+                    icon: Icons.category_outlined,
+                    onChanged: (v) {
+                      if (v == _productCategoryType) return;
+                      setState(() {
+                        _productCategoryType = v;
+                        _productCategory = null;
+                        _productSubCategory = null;
                         _products = [];
-                      }),
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Clear'),
-                    ),
+                      });
+                    },
                   ),
-                // Products of the chosen type (GET /products), several at once.
-                PickerField(
-                  label: 'Products',
-                  text: _products.join(', '),
-                  icon: Icons.inventory_2_outlined,
-                  enabled: _productCategoryType != null,
-                  helper: _productCategoryType == null ? 'Select product category type first' : null,
-                  onTap: () async {
-                    if (productNames.isEmpty) {
-                      showSnack(context, 'No data');
-                      return;
-                    }
-                    final v = await pickMany<String>(
-                      context,
-                      title: 'Select $_productCategoryType products',
-                      options: productNames,
-                      selected: _products,
-                      labelOf: (s) => s,
-                    );
-                    if (v != null) setState(() => _products = v);
-                  },
+                  if (_productCategoryType != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => setState(() {
+                          _productCategoryType = null;
+                          _productCategory = null;
+                          _productSubCategory = null;
+                          _products = [];
+                        }),
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        label: const Text('Clear'),
+                      ),
+                    ),
+                  PickerField(
+                    label: 'Product Category',
+                    text: _productCategory ?? '',
+                    icon: Icons.folder_outlined,
+                    enabled: _productCategoryType != null,
+                    helper: _productCategoryType == null ? 'Select product category type first' : null,
+                    onTap: () async {
+                      if (productCategories.isEmpty) {
+                        showSnack(context, 'No categories found');
+                        return;
+                      }
+                      final v = await pickOne<String>(
+                        context,
+                        title: 'Select product category',
+                        options: productCategories,
+                        selected: _productCategory,
+                        labelOf: (s) => s,
+                      );
+                      if (v != null && v != _productCategory) {
+                        setState(() {
+                          _productCategory = v;
+                          _productSubCategory = null;
+                          _products = [];
+                        });
+                      }
+                    },
+                  ),
+                  PickerField(
+                    label: 'Product Subcategory',
+                    text: _productSubCategory ?? '',
+                    icon: Icons.subdirectory_arrow_right_rounded,
+                    enabled: _productCategory != null && productSubCategories.isNotEmpty,
+                    helper: _productCategory == null
+                        ? 'Select product category first'
+                        : (productSubCategories.isEmpty ? 'No subcategories' : null),
+                    onTap: () async {
+                      final v = await pickOne<String>(
+                        context,
+                        title: 'Select product subcategory',
+                        options: productSubCategories,
+                        selected: _productSubCategory,
+                        labelOf: (s) => s,
+                      );
+                      if (v != null && v != _productSubCategory) {
+                        setState(() {
+                          _productSubCategory = v;
+                          _products = [];
+                        });
+                      }
+                    },
+                  ),
+                  PickerField(
+                    label: 'Products',
+                    text: _products.join(', '),
+                    icon: Icons.inventory_2_outlined,
+                    enabled: _productCategoryType != null,
+                    helper: _productCategoryType == null ? 'Select product category type first' : null,
+                    onTap: () async {
+                      if (productNames.isEmpty) {
+                        showSnack(context, 'No data');
+                        return;
+                      }
+                      final v = await pickMany<String>(
+                        context,
+                        title: 'Select $_productCategoryType products',
+                        options: productNames,
+                        selected: _products,
+                        labelOf: (s) => s,
+                      );
+                      if (v != null) setState(() => _products = v);
+                    },
+                  ),
+                ],
+                PanelDropdown<String>(
+                  key: ValueKey('stage-${statuses.join()}'),
+                  label: 'Lead Stage',
+                  value: _matchItem(_enums.statuses, _stage),
+                  items: statuses,
+                  required: true,
+                  requiredMessage: 'Please select lead stage',
+                  icon: Icons.timeline_rounded,
+                  onChanged: (v) => setState(() => _stage = v ?? _stage),
                 ),
-                // Read-only on the web: leads are Active; the inactivity rule
-                // turns them inactive.
                 InputDecorator(
                   decoration: InputDecoration(
                     labelText: 'Lead Status',
@@ -1248,6 +1298,67 @@ class _LeadFormScreenState extends State<LeadFormScreen> {
                   required: true,
                   readOnly: restricted,
                 ),
+                PickerField(
+                  label: 'Assigned Staff',
+                  text: assignee?.label ?? _assignedTo ?? '',
+                  icon: Icons.support_agent_outlined,
+                  required: true,
+                  errorText: _staffError,
+                  enabled: rule == null,
+                  helper: rule != null ? 'Frozen by Lead Assignment Rule (${rule.userName})' : null,
+                  onTap: () async {
+                    if (staff.isEmpty) {
+                      showSnack(context, 'No staff found');
+                      return;
+                    }
+                    final v = await pickOne<LeadStaffChoice>(
+                      context,
+                      title: 'Assign staff',
+                      options: staff,
+                      selected: assignee,
+                      labelOf: (s) => s.label,
+                      subtitleOf: (s) => s.email,
+                    );
+                    if (v != null) setState(() => _assignedTo = v.value);
+                  },
+                ),
+                if ((_assignedTo ?? '').isNotEmpty && rule == null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => _assignedTo = null),
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      label: const Text('Clear'),
+                    ),
+                  ),
+                PickerField(
+                  label: 'Assign Vendor',
+                  text: _vendor ?? '',
+                  icon: Icons.storefront_outlined,
+                  onTap: () async {
+                    if (_vendors.isEmpty) {
+                      showSnack(context, 'No vendors found');
+                      return;
+                    }
+                    final v = await pickOne<String>(
+                      context,
+                      title: 'Select vendor',
+                      options: _vendors,
+                      selected: _vendor,
+                      labelOf: (s) => s,
+                    );
+                    if (v != null) setState(() => _vendor = v);
+                  },
+                ),
+                if (_vendor != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => _vendor = null),
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      label: const Text('Clear'),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 12),

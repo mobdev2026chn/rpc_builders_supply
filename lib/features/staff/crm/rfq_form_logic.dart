@@ -115,6 +115,61 @@ class RfqFormItem {
   num get lineTotal => rfqRound2(taxableBase + lineGst);
 }
 
+/// Returns true once any order has been created from this RFQ (`CustomerRFQ.jsx` `isMovedToOrder`).
+bool rfqIsMovedToOrder(Json raw) {
+  final status = str(raw, const ['status'], 'Pending').toLowerCase();
+  if (status == 'accepted' || status == 'partially converted') return true;
+  if (str(raw, const ['orderId']).isNotEmpty) return true;
+  if (asJsonList(raw['orderIds']).isNotEmpty) return true;
+  return asJsonList(raw['items']).any((it) => it['movedToOrder'] == true);
+}
+
+/// Hydrates [RfqFormItem] rows from an existing RFQ document (`CreateCustomerRFQ.jsx` edit mode).
+List<RfqFormItem> rfqFormItemsFromExisting(Json rfq) {
+  final rawItems = asJsonList(rfq['items']);
+  if (rawItems.isEmpty) return rfqInitialItems();
+  final cartKeys = <String, String>{};
+  final items = <RfqFormItem>[];
+  for (var i = 0; i < rawItems.length; i++) {
+    final e = rawItems[i];
+    final groupKey = str(e, const ['cartId']).isNotEmpty
+        ? str(e, const ['cartId'])
+        : (e['cartIndex'] != null
+              ? 'idx-${e['cartIndex']}'
+              : (e['cartNumber'] != null ? 'num-${e['cartNumber']}' : 'cart-1'));
+    final cartId = cartKeys.putIfAbsent(groupKey, rfqNewCartId);
+    final item = RfqFormItem(cartId: cartId);
+    final prodObj = e['productId'] is Map ? asJson(e['productId']) : const <String, dynamic>{};
+    item.productId = prodObj.isNotEmpty ? str(prodObj, const ['_id', 'id']) : str(e, const ['productId']);
+    item.name = str(e, const ['name'], str(prodObj, const ['name']));
+    item.category = str(e, const ['category'], str(prodObj, const ['category']));
+    item.quantity = numOrNull(e, const ['quantity']) ?? 1;
+    item.unit = str(e, const ['unit'], 'Units');
+    item.price = numOrNull(e, const ['price']);
+    item.gstPercent = numOrNull(e, const ['gstPercent']) ?? 18;
+    final neg = numOrNull(e, const ['negotiatedPrice', 'negotiatedRate']);
+    item.negotiatedPrice = neg != null && neg > 0 ? neg : null;
+    item.specs = str(e, const ['specs', 'specsSummary']);
+    final vendorObj = e['vendor'] is Map ? asJson(e['vendor']) : const <String, dynamic>{};
+    item.vendorId = str(e, const ['vendorId'], str(vendorObj, const ['_id', 'id']));
+    item.vendorName = str(e, const ['vendorName'], str(vendorObj, const ['companyName', 'name']));
+    item.vendorPhone = str(e, const ['vendorPhone'], str(vendorObj, const ['phone', 'mobile']));
+    item.vendorEmail = str(e, const ['vendorEmail'], str(vendorObj, const ['email']));
+    item.vendorAddress = str(e, const ['vendorAddress'], str(vendorObj, const ['address', 'location']));
+    item.vendorType = str(e, const ['vendorType'], str(vendorObj, const ['vendorType']));
+    item.vendorNotes = str(e, const ['vendorNotes']);
+    final acctObj = e['accountCompanyId'] is Map ? asJson(e['accountCompanyId']) : const <String, dynamic>{};
+    item.accountCompanyId = acctObj.isNotEmpty
+        ? str(acctObj, const ['_id', 'id'])
+        : str(e, const ['accountCompanyId']);
+    item.accountCompanyName = str(e, const ['accountCompanyName'], str(acctObj, const ['companyName', 'name']));
+    item.vendorQuotations = asJsonList(e['vendorQuotations']);
+    rfqRecalc(item);
+    items.add(item);
+  }
+  return items;
+}
+
 /// t4 — the opening items: [count] carts with one blank product each.
 List<RfqFormItem> rfqInitialItems([int count = rfqFormDefaultCarts]) => [for (var i = 0; i < count; i++) RfqFormItem()];
 
@@ -149,7 +204,7 @@ List<RfqFormCart> rfqCarts(List<RfqFormItem> items) {
       carts.add(c);
       return c;
     });
-    final o = n._q * n._p;
+    final o = rfqRound2(n._q * n._p);
     final c = rfqRound2(o * n.gstPercent / 100);
     final l = rfqRound2(o + c);
     cart.items.add(n);
@@ -213,14 +268,29 @@ void rfqSetCartFilter(List<RfqFormItem> items, String cartId, String mode) {
   }
 }
 
-/// Bt(cartId, 'negotiatedPrice', value) — the cart's "Vendor Purchase Rate".
+/// Bt(cartId, 'negotiatedPrice', value) — the cart's "Delivery Charge ₹".
 void rfqSetCartPurchaseRate(List<RfqFormItem> items, String cartId, num? value) {
   for (final t in items.where((t) => t.cartId == cartId)) {
     t.negotiatedPrice = value;
   }
 }
 
-/// Qt — the cart's "Account Company" on every item of the cart (null clears).
+/// Validates that no cart's delivery charge exceeds its Item Total (incl. GST).
+String? rfqCartDeliveryChargeError(List<RfqFormItem> items) {
+  for (final g in rfqCarts(items)) {
+    final deliveryCharge = g.items.fold<num>(0, (mx, ci) {
+      final v = ci.negotiatedPrice ?? 0;
+      return v > mx ? v : mx;
+    });
+    if (deliveryCharge > g.totalWithGst) {
+      return 'Delivery Charge (${rfqMoney(deliveryCharge)}) cannot be greater than '
+          'Cart #${g.cartIndex + 1} Item Total (${rfqMoney(g.totalWithGst)}).';
+    }
+  }
+  return null;
+}
+
+/// QT — the cart's "Account Company" on every item of the cart (null clears).
 void rfqSetCartAccountCompany(List<RfqFormItem> items, String cartId, Json? company) {
   for (final t in items.where((t) => t.cartId == cartId)) {
     t.accountCompanyId = company == null ? '' : rfqAccountCompanyId(company);
@@ -243,7 +313,7 @@ String? rfqCartsError(List<RfqFormItem> items) {
   if (noCompany != null) return 'Please select an Account Company for Cart #${noCompany.cartIndex + 1}.';
   final noVendor = carts.where((c) => c.first.vendorId.isEmpty).firstOrNull;
   if (noVendor != null) return 'Please select a Registered Vendor for Cart #${noVendor.cartIndex + 1}.';
-  return null;
+  return rfqCartDeliveryChargeError(items);
 }
 
 // ─── Vendors ──────────────────────────────────────────────────────────────────

@@ -59,6 +59,13 @@ final List<RouteBase> crmRecordsRoutes = [
             RfqDetailScreen(rfqId: state.pathParameters['id']!, initial: _extra<RfqRecord>(state)),
         routes: [
           GoRoute(
+            path: 'edit',
+            builder: (_, state) => RfqFormScreen(
+              rfqId: state.pathParameters['id']!,
+              initialRfq: _extra<RfqRecord>(state),
+            ),
+          ),
+          GoRoute(
             path: 'move-to-order',
             builder: (_, state) => RfqMoveToOrderScreen(
               rfqId: state.pathParameters['id']!,

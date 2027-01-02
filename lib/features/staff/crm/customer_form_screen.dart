@@ -175,6 +175,9 @@ class _CustomerFormState extends State<_CustomerForm> {
 
   late final _name = TextEditingController(text: jsStr(_r['customerName']).isNotEmpty ? jsStr(_r['customerName']) : jsStr(_r['name']));
   late final _mobile = TextEditingController(text: _last10(jsStr(_r['mobile'])));
+  late final _companyNameCtrl = TextEditingController(
+    text: jsStr(_r['company']).isNotEmpty ? jsStr(_r['company']) : jsStr(_r['companyName']),
+  );
   late final _email = TextEditingController(text: jsStr(_r['email']));
   final _password = TextEditingController();
   late final _gst = TextEditingController(text: jsStr(_r['gst']).trim().toUpperCase());
@@ -209,9 +212,24 @@ class _CustomerFormState extends State<_CustomerForm> {
   late String? _custCategory = crmMatchCustomerCategory(_r['customerCategory']);
   late String? _type = crmMatchCustomerType(_custCategory, _r['customerType']);
   late String? _source = customerInitialSource(_r, const []);
+  late String? _periodicPurchaseTime = _clean(_r['periodicPurchaseTime']).isEmpty
+      ? null
+      : _clean(_r['periodicPurchaseTime']).toLowerCase();
+  late String? _purchaseType = _clean(_r['customerPurchaseType']).isEmpty
+      ? null
+      : _clean(_r['customerPurchaseType']).toLowerCase();
+  late String? _projectStatus = _clean(_r['projectStatus']).isNotEmpty
+      ? _clean(_r['projectStatus']).toLowerCase()
+      : (_clean(_r['constructionStage']).isNotEmpty ? 'ongoing' : null);
+  late DateTime? _projectUpcomingDate = _date(_r['projectUpcomingDate']);
   late String? _stage = jsStr(_r['constructionStage']).isEmpty ? null : jsStr(_r['constructionStage']);
+  late int _customerRating = jsNum(_r['customerRating']).toInt().clamp(0, 5);
+  late int _buildingRating = jsNum(_r['buildingRating']).toInt().clamp(0, 5);
   late String _sitePhoto = jsStr(_r['sitePhoto']);
   bool _sitePhotoUploading = false;
+  late List<String> _referralPersons = _initialReferralPersons();
+  late List<CrmProductEntry> _usageRows = crmMapUsageRows(_r['currentUsageProducts']);
+  late List<CrmProductEntry> _sampleRows = crmMapSampleRows(_r['sampleProducts']);
   late String? _companyRef = _initialCompanyRef();
   late String? _productType = jsStr(_r['productCategoryType']).isEmpty
       ? null
@@ -220,7 +238,7 @@ class _CustomerFormState extends State<_CustomerForm> {
   late String? _district = _initialDistrict();
   late bool _hasGst = jsStr(_r['gst']).trim().isNotEmpty;
   late bool _active = !_editing || _r['isActive'] != false;
-  late DateTime? _dob = _date(_r['dob']);
+  late final DateTime? _dob = _date(_r['dob']);
   late DateTime? _customerDate = _editing ? (_date(_r['customerDate']) ?? _date(_r['createdAt']) ?? DateTime.now()) : DateTime.now();
   late DateTime? _followUp = _editing ? _date(_r['followUpDate']) : DateTime.now().add(const Duration(days: 2));
   late String? _category = _initialCategory();
@@ -235,6 +253,8 @@ class _CustomerFormState extends State<_CustomerForm> {
   bool _usersLoading = true;
   List<Json> _agentsRaw = const [];
   List<String>? _sources;
+  List<String> _stageOptions = const [];
+  List<String> _referralOptions = const [];
   List<Json> _categories = const [];
   List<Json> _productsRaw = const [];
   List<String> _vendorNames = const [];
@@ -304,6 +324,15 @@ class _CustomerFormState extends State<_CustomerForm> {
     return one.isEmpty ? [] : one.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
   }
 
+  List<String> _initialReferralPersons() {
+    final list = _r['referralPersons'];
+    if (list is List && list.isNotEmpty) {
+      return [for (final p in list) if (jsStr(p).trim().isNotEmpty) jsStr(p).trim()];
+    }
+    final raw = jsStr(_r['referralPersonName']);
+    return raw.isEmpty ? [] : [for (final p in raw.split(',')) if (p.trim().isNotEmpty) p.trim()];
+  }
+
   Json? get _me => context.read<AuthController>().user?.raw;
   bool get _forcedSelf => customerForcedSelf(_me);
   String get _myId => jsStr(_me?['_id'] ?? _me?['id']);
@@ -326,6 +355,7 @@ class _CustomerFormState extends State<_CustomerForm> {
     for (final c in [
       _name,
       _mobile,
+      _companyNameCtrl,
       _email,
       _password,
       _gst,
@@ -373,6 +403,8 @@ class _CustomerFormState extends State<_CustomerForm> {
         })
         .catchError((_) => null);
     api.leadSources().then((s) => mounted ? setState(() => _sources = s) : null).catchError((_) => null);
+    api.stages().then((s) => mounted ? setState(() => _stageOptions = s) : null).catchError((_) => null);
+    api.referralPersons().then((r) => mounted ? setState(() => _referralOptions = r) : null).catchError((_) => null);
     repo.productCategories().then((c) => mounted ? setState(() => _categories = c) : null).catchError((_) => null);
     repo
         .products()
@@ -589,7 +621,34 @@ class _CustomerFormState extends State<_CustomerForm> {
       titleOf: crmCompanyLabel,
       emptyText: _companiesLoading ? 'Loading companies...' : 'No companies found',
     );
-    if (picked != null) setState(() => _companyRef = str(picked, const ['_id', 'id']));
+    if (picked == null) return;
+    setState(() {
+      _companyRef = str(picked, const ['_id', 'id']);
+      if (_email.text.trim().isEmpty && jsStr(picked['email']).isNotEmpty) {
+        _email.text = jsStr(picked['email']);
+      }
+      if (_locationUrl.text.trim().isEmpty && jsStr(picked['locationUrl']).isNotEmpty) {
+        _locationUrl.text = jsStr(picked['locationUrl']);
+      }
+      if (_pincode.text.trim().isEmpty && jsStr(picked['pincode']).isNotEmpty) {
+        _pincode.text = jsStr(picked['pincode']);
+      }
+      final city = jsStr(picked['city']).trim();
+      if ((_district ?? '').isEmpty && city.isNotEmpty) {
+        _district = tamilNaduDistricts
+                .where((d) => d.toLowerCase() == city.toLowerCase() || city.toLowerCase().contains(d.toLowerCase()))
+                .firstOrNull ??
+            city;
+      }
+      if (_address.text.trim().isEmpty && jsStr(picked['address']).isNotEmpty) {
+        _address.text = jsStr(picked['address']);
+      }
+      final gstin = jsStr(picked['gstin']).trim().toUpperCase();
+      if (_gst.text.trim().isEmpty && gstin.isNotEmpty) {
+        _hasGst = true;
+        _gst.text = gstin;
+      }
+    });
   }
 
   // ─── Uploads: each image goes up as soon as it is picked ──────────────────
@@ -704,7 +763,7 @@ class _CustomerFormState extends State<_CustomerForm> {
       final body = <String, dynamic>{
         'name': name,
         'customerName': name,
-        'dob': _dob == null ? '' : _ymd(_dob!),
+        'dob': _dob == null ? '' : _ymd(_dob),
         'mobile': digits,
         'email': _email.text,
         'location': location.isNotEmpty ? location : district,
@@ -722,7 +781,8 @@ class _CustomerFormState extends State<_CustomerForm> {
         'agent': agent,
         'agentName': agentName,
         // company, companyRef, sitePhoto, constructionStage, liveMarketingRating,
-        // customerCategory, customerType, additionalContacts, productCategoryType.
+        // customerCategory, customerType, additionalContacts, productCategoryType,
+        // periodicPurchaseTime, customerPurchaseType, projectStatus, ratings, usage/sample products.
         ...customerFormWebFields(
           category: _custCategory,
           type: _type,
@@ -730,10 +790,20 @@ class _CustomerFormState extends State<_CustomerForm> {
           stage: _stage,
           sitePhoto: _sitePhoto,
           companyRef: _companyRef,
+          companyText: _companyNameCtrl.text,
           companies: _companies,
           linkedCompany: _r['linkedCompany'],
           productType: _productType,
           additionalContacts: crmAdditionalContactsPayload(_contacts),
+          periodicPurchaseTime: _periodicPurchaseTime,
+          customerPurchaseType: _purchaseType,
+          projectStatus: _projectStatus,
+          projectUpcomingDate: _projectUpcomingDate,
+          customerRating: _customerRating,
+          buildingRating: _buildingRating,
+          referralPersons: _referralPersons,
+          currentUsageProducts: crmCurrentUsagePayload(_usageRows),
+          sampleProducts: crmSampleProductsPayload(_sampleRows),
         ),
         'isActive': _active,
         'assignedTo': assignee,
@@ -745,11 +815,11 @@ class _CustomerFormState extends State<_CustomerForm> {
             : '',
         'assignedVendor': (_vendor ?? '').trim(),
         'followUpDate': _followUp == null ? '' : _ymd(_followUp!),
-        'product': _products.join(', '),
-        'products': _products,
-        'productCategory': _category ?? '',
-        'productSubCategory': _subCategories.isEmpty ? '' : _subCategories.first,
-        'productSubCategories': _subCategories,
+        'product': crmIsLiveMarketing(source) ? '' : _products.join(', '),
+        'products': crmIsLiveMarketing(source) ? const [] : _products,
+        'productCategory': crmIsLiveMarketing(source) ? '' : (_category ?? ''),
+        'productSubCategory': crmIsLiveMarketing(source) || _subCategories.isEmpty ? '' : _subCategories.first,
+        'productSubCategories': crmIsLiveMarketing(source) ? const [] : _subCategories,
         'quantity': _quantity.text,
         'requirement': _requirement.text.trim(),
         'remarks': _remarks.text.trim(),
@@ -902,8 +972,13 @@ class _CustomerFormState extends State<_CustomerForm> {
       if (byLabel != null) _assignedTo = byLabel.value;
     }
     final districts = [...tamilNaduDistricts, if (_district != null && !tamilNaduDistricts.contains(_district)) _district!];
-    final categories = [..._categoryNames, if (_category != null && !_categoryNames.contains(_category)) _category!];
+    final catalogProducts = crmNormalizeCatalogProducts(_productsRaw);
+    final catByType = _productType == null || _productType!.isEmpty
+        ? _categoryNames
+        : crmProductCategoriesOfType(_productsRaw, _productType);
+    final categories = [...catByType, if (_category != null && !catByType.contains(_category)) _category!];
     final subOptions = {..._subOptions, ..._subCategories}.toList();
+    final isReferral = (_source ?? '').toLowerCase() == 'referel' || (_source ?? '').toLowerCase() == 'referral';
     final lookupColor = switch (_lookupStatus) {
       'found' => c.success,
       'error' => c.danger,
@@ -932,7 +1007,7 @@ flexibleSpace: const AppBarSkyline(),
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
           children: [
-            // The web form has no section headings until "Image Upload".
+            // Mirrors the web AddCustomer.jsx field set, defaults, order and visibility rules.
             CrmFormGroup(
               children: [
                 _Field(
@@ -944,56 +1019,12 @@ flexibleSpace: const AppBarSkyline(),
                   hint: _nextIdLoading ? 'Generating Customer ID...' : 'Auto-generated upon save',
                   helper: _editing
                       ? 'Customer ID cannot be changed'
-                      : 'Generated automatically — the final ID is assigned when you save',
-                ),
-                _Field(
-                  controller: _name,
-                  label: 'Customer Name',
-                  required: true,
-                  hint: 'Enter customer name',
-                  icon: Icons.person_outline_rounded,
-                  validator: (v) => v.isEmpty ? 'Please enter customer name' : null,
+                      : 'Generated automatically — the final ID is assigned when you save', 
                 ),
                 PanelDateField(
-                  label: 'Date of Birth',
-                  value: _dob,
-                  lastDate: DateTime.now(),
-                  firstDate: DateTime(1900),
-                  icon: Icons.cake_outlined,
-                  onChanged: (v) => setState(() => _dob = v),
-                ),
-                _Field(
-                  controller: _mobile,
-                  label: 'Mobile',
-                  required: true,
-                  hint: 'Enter 10-digit mobile number',
-                  icon: RpcIcons.call,
-                  keyboardType: TextInputType.phone,
-                  formatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-                  onChanged: _onMobileChanged,
-                  validator: _mobileError,
-                ),
-                _Field(
-                  controller: _email,
-                  label: 'Email',
-                  hint: 'Enter email address',
-                  icon: RpcIcons.mail,
-                  keyboardType: TextInputType.emailAddress,
-                  validator: (v) {
-                    if (v.isNotEmpty && !customerEmailRe.hasMatch(v)) return 'Please enter a valid email address';
-                    if (_password.text.isNotEmpty && v.isEmpty) {
-                      return 'Email is required when setting a login password';
-                    }
-                    return null;
-                  },
-                ),
-                _Field(
-                  controller: _password,
-                  label: _editing ? 'Password (Optional)' : 'Password',
-                  hint: _editing ? 'Leave blank to keep existing' : 'Enter password',
-                  icon: Icons.lock_outline_rounded,
-                  obscure: true,
-                  validator: (v) => v.isNotEmpty && v.length < 6 ? 'Password must be at least 6 characters' : null,
+                  label: 'Customer Date',
+                  value: _customerDate,
+                  onChanged: (v) => setState(() => _customerDate = v),
                 ),
                 _Select<String>(
                   label: 'Customer Category',
@@ -1005,9 +1036,18 @@ flexibleSpace: const AppBarSkyline(),
                   requiredMessage: 'Please select customer category',
                   onChanged: (v) => setState(() {
                     _custCategory = v;
-                    // A type the new category doesn't offer is cleared.
                     if (_type != null && !crmCustomerTypesFor(v).contains(_type)) _type = null;
+                    _companyRef = null;
+                    _companyNameCtrl.clear();
                   }),
+                ),
+                _Field(
+                  controller: _name,
+                  label: 'Customer Name',
+                  required: true,
+                  hint: 'Enter customer name',
+                  icon: Icons.person_outline_rounded,
+                  validator: (v) => v.isEmpty ? 'Please enter customer name' : null,
                 ),
                 _Select<String>(
                   label: 'Customer Type',
@@ -1019,52 +1059,32 @@ flexibleSpace: const AppBarSkyline(),
                   requiredMessage: 'Please select customer type',
                   onChanged: _custCategory == null ? null : (v) => setState(() => _type = v),
                 ),
-                _Select<String>(
-                  label: 'Source',
-                  required: true,
-                  value: _source,
-                  items: sourceItems,
-                  icon: Icons.campaign_outlined,
-                  hint: 'Select source or agent',
-                  requiredMessage: 'Please select source',
-                  itemLabel: _sourceLabel,
-                  isHeader: (v) => v.startsWith(_groupMark),
-                  onChanged: (v) => setState(() => _source = v),
-                ),
-                if (live)
-                  CrmLiveMarketingFields(
-                    stage: _stage,
-                    onStage: (v) => setState(() => _stage = v),
-                    photoUrl: _sitePhoto,
-                    onPhoto: _uploadSitePhoto,
-                    onRemovePhoto: () => setState(() => _sitePhoto = ''),
-                    uploading: _sitePhotoUploading,
-                    enabled: !_saving,
-                  ),
-                PanelDateField(
-                  label: 'Customer Date',
-                  value: _customerDate,
-                  onChanged: (v) => setState(() => _customerDate = v),
-                ),
-                _Field(
-                  key: ValueKey('company-$_companyRef-${companyOptions.length}-$_companiesLoading'),
-                  initialValue: _companyText(companyOptions),
-                  label: 'Company Name',
-                  required: _custCategory == 'Company',
-                  readOnly: true,
-                  hint: 'Select company',
-                  icon: Icons.apartment_rounded,
-                  onTap: _pickCompany,
-                  suffix: (_companyRef ?? '').isEmpty
-                      ? const Icon(Icons.arrow_drop_down_rounded)
-                      : IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: () => setState(() => _companyRef = null),
-                        ),
-                  validator: (_) => _custCategory == 'Company' && (_companyRef ?? '').isEmpty
-                      ? 'Please select a company name'
-                      : null,
-                ),
+                if (_custCategory != null)
+                  if (_custCategory == 'Company')
+                    _Field(
+                      key: ValueKey('company-$_companyRef-${companyOptions.length}-$_companiesLoading'),
+                      initialValue: _companyText(companyOptions),
+                      label: 'Company Name',
+                      required: true,
+                      readOnly: true,
+                      hint: 'Select company',
+                      icon: Icons.apartment_rounded,
+                      onTap: _pickCompany,
+                      suffix: (_companyRef ?? '').isEmpty
+                          ? const Icon(Icons.arrow_drop_down_rounded)
+                          : IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () => setState(() => _companyRef = null),
+                            ),
+                      validator: (_) => (_companyRef ?? '').isEmpty ? 'Please select a company name' : null,
+                    )
+                  else
+                    _Field(
+                      controller: _companyNameCtrl,
+                      label: 'Company Name',
+                      hint: 'Enter company name',
+                      icon: Icons.apartment_rounded,
+                    ),
                 Text(
                   'GST Registered?',
                   style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textSecondary),
@@ -1095,6 +1115,84 @@ flexibleSpace: const AppBarSkyline(),
                       return null;
                     },
                   ),
+                _Select<String>(
+                  label: 'Customer Source',
+                  required: true,
+                  value: _source,
+                  items: sourceItems,
+                  icon: Icons.campaign_outlined,
+                  hint: 'Select source or agent',
+                  requiredMessage: 'Please select source',
+                  itemLabel: _sourceLabel,
+                  isHeader: (v) => v.startsWith(_groupMark),
+                  onChanged: (v) => setState(() => _source = v),
+                ),
+                if (isReferral)
+                  _ReferralPersonsField(
+                    selected: _referralPersons,
+                    options: _referralOptions,
+                    enabled: !_saving,
+                    onAddNew: (name) async {
+                      try {
+                        await CustomerPageApi.of(context).addReferralPerson(name);
+                      } catch (_) {}
+                      if (mounted && !_referralOptions.contains(name)) {
+                        setState(() => _referralOptions = [..._referralOptions, name]);
+                      }
+                    },
+                    onChanged: (list) => setState(() => _referralPersons = list),
+                  ),
+                _Select<String>(
+                  label: 'Periodic Purchase Time',
+                  required: true,
+                  value: _periodicPurchaseTime,
+                  items: crmPeriodicPurchaseTimes,
+                  icon: Icons.event_repeat_outlined,
+                  hint: 'Select periodic purchase time',
+                  requiredMessage: 'Please select periodic purchase time',
+                  itemLabel: crmOptionLabel,
+                  onChanged: (v) => setState(() => _periodicPurchaseTime = v),
+                ),
+                _Select<String>(
+                  label: 'Customer Purchase Type',
+                  required: true,
+                  value: _purchaseType,
+                  items: crmCustomerPurchaseTypes,
+                  icon: Icons.shopping_cart_outlined,
+                  hint: 'Select purchase type',
+                  requiredMessage: 'Please select customer purchase type',
+                  itemLabel: crmOptionLabel,
+                  onChanged: (v) => setState(() => _purchaseType = v),
+                ),
+                if (live)
+                  CrmCustomerLiveMarketingFields(
+                    projectStatus: _projectStatus,
+                    onProjectStatus: (v) => setState(() {
+                      _projectStatus = v;
+                      if (v == 'upcoming') {
+                        _stage = null;
+                      } else if (v == 'ongoing') {
+                        _projectUpcomingDate = null;
+                      } else {
+                        _stage = null;
+                        _projectUpcomingDate = null;
+                      }
+                    }),
+                    upcomingDate: _projectUpcomingDate,
+                    onUpcomingDate: (d) => setState(() => _projectUpcomingDate = d),
+                    stage: _stage,
+                    stages: _stageOptions,
+                    onStage: (v) => setState(() => _stage = v),
+                    customerRating: _customerRating,
+                    onCustomerRating: (r) => setState(() => _customerRating = r),
+                    buildingRating: _buildingRating,
+                    onBuildingRating: (r) => setState(() => _buildingRating = r),
+                    photoUrl: _sitePhoto,
+                    onPhoto: _uploadSitePhoto,
+                    onRemovePhoto: () => setState(() => _sitePhoto = ''),
+                    uploading: _sitePhotoUploading,
+                    enabled: !_saving,
+                  ),
                 _Select<bool>(
                   label: 'Customer Status',
                   required: true,
@@ -1106,23 +1204,17 @@ flexibleSpace: const AppBarSkyline(),
                   itemLabel: (v) => v ? 'Active' : 'Inactive',
                   onChanged: (v) => setState(() => _active = v ?? _active),
                 ),
-                if (_editing)
-                  _Field(
-                    controller: _availableCredit,
-                    label: 'Available Credit',
-                    required: true,
-                    hint: 'Enter available credit',
-                    icon: Icons.currency_rupee_rounded,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    formatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
-                    helper: 'Changes take effect only after an administrator approves the request.',
-                    validator: (v) {
-                      if (v.isEmpty) return 'Please enter the requested available credit';
-                      final n = num.tryParse(v);
-                      if (n == null || n < 0) return 'Available credit cannot be negative';
-                      return null;
-                    },
-                  ),
+                _Field(
+                  controller: _mobile,
+                  label: 'Mobile Number',
+                  required: true,
+                  hint: 'Enter 10-digit mobile number',
+                  icon: RpcIcons.call,
+                  keyboardType: TextInputType.phone,
+                  formatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                  onChanged: _onMobileChanged,
+                  validator: _mobileError,
+                ),
                 _Field(
                   controller: _locationUrl,
                   label: 'Location URL',
@@ -1132,6 +1224,30 @@ flexibleSpace: const AppBarSkyline(),
                   helper: '(Paste Google Maps link to auto-fill pincode & district, or tap Map to pin the spot)',
                   onChanged: _onLocationUrlChanged,
                   suffix: MapPickButton(onPressed: _saving ? null : _pickOnMap),
+                ),
+                _Field(
+                  initialValue: 'India',
+                  label: 'Country',
+                  required: true,
+                  readOnly: true,
+                  icon: Icons.public_rounded,
+                ),
+                _Field(
+                  initialValue: 'Tamil Nadu',
+                  label: 'State',
+                  required: true,
+                  readOnly: true,
+                  icon: Icons.flag_outlined,
+                ),
+                _Select<String>(
+                  label: 'District',
+                  required: true,
+                  value: _district,
+                  items: districts,
+                  icon: Icons.location_on_outlined,
+                  hint: 'Select district',
+                  requiredMessage: 'District is required',
+                  onChanged: (v) => setState(() => _district = v),
                 ),
                 _Field(
                   controller: _pincode,
@@ -1161,59 +1277,148 @@ flexibleSpace: const AppBarSkyline(),
                 ),
                 if (_lookupMessage.isNotEmpty)
                   Text(_lookupMessage, style: AppFonts.panel(size: 11.5, color: lookupColor)),
-                _Field(
-                  initialValue: 'India',
-                  label: 'Country',
-                  required: true,
-                  readOnly: true,
-                  icon: Icons.public_rounded,
-                ),
-                _Field(
-                  initialValue: 'Tamil Nadu',
-                  label: 'State',
-                  required: true,
-                  readOnly: true,
-                  icon: Icons.flag_outlined,
-                ),
+                if (_editing)
+                  _Field(
+                    controller: _availableCredit,
+                    label: 'Available Credit',
+                    required: true,
+                    hint: 'Enter available credit',
+                    icon: Icons.currency_rupee_rounded,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    formatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+                    helper: 'Changes take effect only after an administrator approves the request.',
+                    validator: (v) {
+                      if (v.isEmpty) return 'Please enter the requested available credit';
+                      final n = num.tryParse(v);
+                      if (n == null || n < 0) return 'Available credit cannot be negative';
+                      return null;
+                    },
+                  ),
+                if (live) ...[
+                  CrmProductRowsSection(
+                    title: 'Current Usage Products',
+                    badge: 'Customer Currently Using',
+                    badgeColor: c.info,
+                    emptyText:
+                        'No current usage products added yet. Click "Add Current Usage Product" below to add one.',
+                    addButtonLabel: 'Add Current Usage Product',
+                    rows: _usageRows,
+                    catalog: catalogProducts,
+                    onAdd: () => setState(() => _usageRows = [..._usageRows, CrmProductEntry()]),
+                    onRemove: (r) => setState(() => _usageRows = _usageRows.where((x) => x != r).toList()),
+                    onChanged: () => setState(() {}),
+                    enabled: !_saving,
+                  ),
+                  CrmProductRowsSection(
+                    title: 'Sample Products',
+                    badge: 'Live Marketing',
+                    badgeColor: c.action,
+                    emptyText: 'No sample products added yet. Click "Add Sample Product" below to add one.',
+                    addButtonLabel: 'Add Sample Product',
+                    rows: _sampleRows,
+                    catalog: catalogProducts,
+                    isSample: true,
+                    onAdd: () => setState(() => _sampleRows = [..._sampleRows, CrmProductEntry()]),
+                    onRemove: (r) => setState(() => _sampleRows = _sampleRows.where((x) => x != r).toList()),
+                    onChanged: () => setState(() {}),
+                    enabled: !_saving,
+                  ),
+                ] else ...[
+                  _Select<String>(
+                    label: 'Product Category Type',
+                    value: _productType,
+                    items: crmProductCategoryTypes,
+                    icon: Icons.layers_outlined,
+                    hint: 'Select primary / secondary',
+                    itemLabel: crmProductCategoryTypeLabel,
+                    clearable: true,
+                    onChanged: (v) => setState(() {
+                      _productType = v;
+                      _category = null;
+                      _subCategories = [];
+                      _products = [];
+                    }),
+                  ),
+                  _Select<String>(
+                    label: 'Product Category',
+                    value: _category,
+                    items: categories,
+                    icon: Icons.category_outlined,
+                    hint: _productType == null ? 'Select product category type first' : 'Select product category',
+                    clearable: true,
+                    onChanged: _productType == null
+                        ? null
+                        : (v) => setState(() {
+                              _category = v;
+                              _subCategories = [];
+                              _products = [];
+                            }),
+                  ),
+                  _Select<String>(
+                    label: 'Product Subcategory',
+                    value: _subCategories.isEmpty ? null : _subCategories.first,
+                    items: subOptions,
+                    icon: Icons.subdirectory_arrow_right_rounded,
+                    hint: _category == null
+                        ? 'Select product category first'
+                        : (subOptions.isEmpty ? 'No subcategories' : 'Select product subcategory'),
+                    clearable: true,
+                    onChanged: _category == null || subOptions.isEmpty
+                        ? null
+                        : (v) => setState(() {
+                              _subCategories = v == null ? [] : [v];
+                              _products = [];
+                            }),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Product Name',
+                          style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textSecondary),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _category == null ? null : _pickProduct,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  if (_products.isEmpty)
+                    Text(
+                      _category == null ? 'Select product category first' : 'Select or enter product names',
+                      style: AppFonts.panel(size: 12, color: c.textSubtle),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final p in _products)
+                          InputChip(
+                            label: Text(p),
+                            onDeleted: () => setState(() => _products = _products.where((x) => x != p).toList()),
+                          ),
+                      ],
+                    ),
+                ],
                 _Select<String>(
-                  label: 'District',
-                  required: true,
-                  value: _district,
-                  items: districts,
-                  icon: Icons.location_on_outlined,
-                  hint: 'Select district',
-                  requiredMessage: 'District is required',
-                  onChanged: (v) => setState(() => _district = v),
-                ),
-                _Field(
-                  controller: _address,
-                  label: 'Address',
-                  required: true,
-                  hint: 'Door no., street, area / landmark',
-                  maxLines: 2,
-                  icon: Icons.home_work_outlined,
-                  validator: (v) => v.trim().isEmpty ? 'Address is required' : null,
-                ),
-                _Field(
-                  controller: _location,
-                  label: 'Location / Area / Town',
-                  hint: 'Enter area or town',
-                  icon: Icons.location_city_outlined,
-                ),
-                _Select<String>(
-                  label: 'Assigned To',
+                  label: 'Assign Staff',
+                  required: !_forcedSelf && staff.isNotEmpty,
+                  requiredMessage: 'Please assign a staff member',
                   value: _assignedTo,
                   items: staffValues,
                   icon: Icons.person_pin_outlined,
-                  hint: _usersLoading ? 'Loading...' : (staff.isEmpty ? 'No staff found' : 'Assign to staff (optional)'),
+                  hint: _usersLoading ? 'Loading...' : (staff.isEmpty ? 'No staff found' : 'Select staff'),
                   itemLabel: (v) => staff.where((s) => s.value == v).firstOrNull?.label ?? v,
                   onChanged: _forcedSelf ? null : (v) => setState(() => _assignedTo = v),
-                  clearable: !_forcedSelf,
+                  clearable: !_forcedSelf && staff.isEmpty,
                 ),
                 _Field(
                   key: ValueKey('vendor-$_vendor'),
                   initialValue: _vendor ?? '',
-                  label: 'Assign Vendor',
+                  label: 'Assigned Vendor',
                   readOnly: true,
                   hint: 'Select vendor',
                   icon: Icons.storefront_outlined,
@@ -1231,104 +1436,11 @@ flexibleSpace: const AppBarSkyline(),
                   icon: Icons.event_repeat_outlined,
                   onChanged: (v) => setState(() => _followUp = v),
                 ),
-                _Select<String>(
-                  label: 'Product Category Type',
-                  value: _productType,
-                  items: crmProductCategoryTypes,
-                  icon: Icons.layers_outlined,
-                  hint: 'Select primary / secondary',
-                  itemLabel: crmProductCategoryTypeLabel,
-                  clearable: true,
-                  onChanged: (v) => setState(() {
-                    _productType = v;
-                    _products = [];
-                  }),
-                ),
-                _Select<String>(
-                  label: 'Product Category',
-                  value: _category,
-                  items: categories,
-                  icon: Icons.category_outlined,
-                  hint: 'Select material category',
-                  clearable: true,
-                  onChanged: (v) => setState(() {
-                    _category = v;
-                    _subCategories = [];
-                    _products = [];
-                  }),
-                ),
-                Text(
-                  'Subcategories (Multiple)',
-                  style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textSecondary),
-                ),
-                if (subOptions.isEmpty)
-                  Text('Select subcategories', style: AppFonts.panel(size: 12, color: c.textSubtle))
-                else
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final s in subOptions)
-                        FilterChip(
-                          label: Text(s),
-                          selected: _subCategories.contains(s),
-                          onSelected: (on) => setState(
-                            () => _subCategories = on
-                                ? [..._subCategories, s]
-                                : (_subCategories.where((x) => x != s).toList()),
-                          ),
-                        ),
-                    ],
-                  ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Product Names (Multiple)',
-                        style: AppFonts.panel(size: 13, weight: FontWeight.w600, color: c.textSecondary),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _pickProduct,
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Add'),
-                    ),
-                  ],
-                ),
-                if (_products.isEmpty)
-                  Text('Select or enter product names', style: AppFonts.panel(size: 12, color: c.textSubtle))
-                else
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final p in _products)
-                        InputChip(
-                          label: Text(p),
-                          onDeleted: () => setState(() => _products = _products.where((x) => x != p).toList()),
-                        ),
-                    ],
-                  ),
-                _Field(
-                  controller: _quantity,
-                  label: 'Estimated Quantity',
-                  hint: 'Enter estimated quantity',
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  icon: Icons.scale_outlined,
-                  validator: (v) =>
-                      v.isEmpty || RegExp(r'^\d+(?:\.\d+)?$').hasMatch(v) ? null : 'Enter a non-negative number',
-                ),
                 _Field(
                   controller: _requirement,
                   label: 'Detailed Requirements / Notes',
                   hint: 'Enter site address, delivery preferences, or customer notes...',
                   maxLines: 3,
-                ),
-                _Field(
-                  controller: _remarks,
-                  label: 'Remarks / Special Instructions',
-                  hint: 'Enter any additional staff remarks or internal instructions...',
-                  maxLines: 2,
                 ),
                 CrmAdditionalContacts(
                   rows: _contacts,
@@ -1408,7 +1520,6 @@ class _Field extends StatelessWidget {
     this.onChanged,
     this.onTap,
     this.readOnly = false,
-    this.obscure = false,
     this.maxLines = 1,
     this.suffix,
   });
@@ -1426,7 +1537,6 @@ class _Field extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final VoidCallback? onTap;
   final bool readOnly;
-  final bool obscure;
   final int maxLines;
   final Widget? suffix;
 
@@ -1435,8 +1545,7 @@ class _Field extends StatelessWidget {
     controller: controller,
     initialValue: controller == null ? initialValue : null,
     readOnly: readOnly,
-    obscureText: obscure,
-    maxLines: obscure ? 1 : maxLines,
+    maxLines: maxLines,
     keyboardType: keyboardType ?? (maxLines > 1 ? TextInputType.multiline : null),
     inputFormatters: formatters,
     onChanged: onChanged,
@@ -1601,6 +1710,137 @@ class _ProductPickerState extends State<_ProductPicker> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReferralPersonsField extends StatelessWidget {
+  const _ReferralPersonsField({
+    required this.selected,
+    required this.options,
+    required this.onChanged,
+    required this.onAddNew,
+    this.enabled = true,
+  });
+
+  final List<String> selected;
+  final List<String> options;
+  final ValueChanged<List<String>> onChanged;
+  final Future<void> Function(String name) onAddNew;
+  final bool enabled;
+
+  Future<void> _pick(BuildContext context) async {
+    final all = <String>{...options, ...selected}.toList();
+    final ctrl = TextEditingController();
+    final picked = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final q = ctrl.text.trim();
+          final exact = all.any((e) => e.toLowerCase() == q.toLowerCase());
+          return AlertDialog(
+            title: const Text('Referral Person Name *'),
+            content: SizedBox(
+              width: 360,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: ctrl,
+                          decoration: const InputDecoration(
+                            hintText: 'Search or enter new name...',
+                            isDense: true,
+                          ),
+                          onChanged: (_) => setDlg(() {}),
+                        ),
+                      ),
+                      if (q.isNotEmpty && !exact)
+                        IconButton(
+                          tooltip: 'Add referral person',
+                          onPressed: () async {
+                            await onAddNew(q);
+                            setDlg(() {
+                              all.add(q);
+                              if (!selected.contains(q)) selected.add(q);
+                              ctrl.clear();
+                            });
+                          },
+                          icon: Icon(Icons.add_circle_outline_rounded, color: context.panel.action),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 240),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final o in all)
+                          if (q.isEmpty || o.toLowerCase().contains(q.toLowerCase()))
+                            CheckboxListTile(
+                              dense: true,
+                              value: selected.contains(o),
+                              title: Text(o),
+                              onChanged: (v) => setDlg(() {
+                                if (v == true) {
+                                  if (!selected.contains(o)) selected.add(o);
+                                } else {
+                                  selected.remove(o);
+                                }
+                              }),
+                            ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop([...selected]), child: const Text('Apply')),
+            ],
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+    if (picked != null) onChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.panel;
+    return FormField<List<String>>(
+      key: ValueKey('ref-${selected.length}-${selected.join(',')}'),
+      initialValue: selected,
+      validator: (v) => (v == null || v.isEmpty) ? 'Please select or add referral person' : null,
+      builder: (state) => InkWell(
+        onTap: enabled ? () => _pick(context) : null,
+        borderRadius: BorderRadius.circular(10),
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: 'Referral Person Name *',
+            prefixIcon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+            errorText: state.errorText,
+          ),
+          child: selected.isEmpty
+              ? Text('Select or add referral person', style: AppFonts.panel(size: 13.5, color: c.textMuted))
+              : Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final s in selected)
+                      InputChip(
+                        label: Text(s),
+                        onDeleted: enabled ? () => onChanged([for (final x in selected) if (x != s) x]) : null,
+                      ),
+                  ],
+                ),
         ),
       ),
     );

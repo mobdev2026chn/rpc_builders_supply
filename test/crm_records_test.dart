@@ -316,8 +316,25 @@ void main() {
 
     await tester.tap(find.byTooltip('Table view'));
     await tester.pump();
-    expect(find.text('CUSTOMER ID'), findsOneWidget);
+    for (final header in [
+      'CUSTOMER ID',
+      'CUSTOMER NAME',
+      'DISTRICT',
+      'SOURCE',
+      'ASSIGNED TO',
+      'STATUS',
+      'AVAILABLE CREDIT',
+      'CREATED DATE',
+      'TIME',
+      'ACTIONS',
+    ]) {
+      expect(find.text(header), findsOneWidget, reason: header);
+    }
     expect(find.text('CUST-0001'), findsOneWidget);
+    expect(find.text('Referral'), findsOneWidget);
+    expect(find.text('Website'), findsOneWidget);
+    expect(find.text('₹50,000'), findsNWidgets(2));
+    expect(find.byIcon(Icons.check_circle_rounded), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

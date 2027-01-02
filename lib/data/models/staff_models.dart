@@ -203,15 +203,32 @@ class AppNotification {
   AppNotification markedRead() => AppNotification({...raw, 'read': true});
 
   /// The app screen for the notification's record (backend `recordType`,
-  /// falling back to its category).
+  /// falling back to its category and optional `tab`).
   String? get appRoute {
+    final explicit = str(raw, const ['route']);
+    if (explicit.isNotEmpty) return explicit;
     final kind = recordType.isNotEmpty ? recordType : category;
     final id = recordId;
+    final tab = str(raw, const ['tab']);
+    final suffix = tab.isEmpty ? '' : '?tab=${Uri.encodeQueryComponent(tab)}';
+    final approvalType = str(asJson(raw['approval']), const ['type']);
+    if (approvalType == 'customer_available_credit' && id.isNotEmpty) {
+      return '/staff/customers/$id';
+    }
+    if (approvalType == 'rfq_credit_approval' && id.isNotEmpty) {
+      return '/staff/rfqs/$id';
+    }
     return switch (kind) {
-      'lead' when id.isNotEmpty => '/staff/leads/$id',
+      'lead' when id.isNotEmpty => '/staff/leads/$id$suffix',
+      'lead' => '/staff/leads',
       'order' when id.isNotEmpty => '/staff/orders/$id',
-      'rfq' when id.isNotEmpty => '/staff/rfqs/$id',
-      'customer' when id.isNotEmpty => '/staff/customers/$id',
+      'order' => '/staff/orders',
+      'rfq' || 'quotation' when id.isNotEmpty => '/staff/rfqs/$id$suffix',
+      'rfq' || 'quotation' => '/staff/rfqs',
+      'customer' when id.isNotEmpty => '/staff/customers/$id$suffix',
+      'customer' => '/staff/customers',
+      'company' when id.isNotEmpty => '/staff/companies/$id$suffix',
+      'company' => '/staff/companies',
       'vendor' when id.isNotEmpty => '/staff/vendors/$id',
       // Dispatch notifications carry the dispatch id, not the order id.
       'dispatch' => '/staff/orders/dispatch',
@@ -220,7 +237,22 @@ class AppNotification {
       'user' when id.isNotEmpty => '/staff/users/$id',
       'user' => '/staff/users',
       'idlelockotp' => '/staff/notifications',
-      'transaction' || 'payment' => '/staff/payments',
+      'accounts' || 'account' => '/staff/accounts/manage?tab=approvals',
+      'transaction' || 'payment' when id.isNotEmpty => '/staff/orders/$id',
+      'transaction' || 'payment' => '/staff/accounts/manage?tab=approvals',
+      'incentive' || 'salary' => '/staff/hr/salary',
+      'reminder' || 'task' || 'activity' => () {
+        final parentType = str(raw, const ['parentType']).toLowerCase();
+        final parentId = str(raw, const ['parentId']);
+        if (parentId.isNotEmpty) {
+          return switch (parentType) {
+            'customer' => '/staff/customers/$parentId?tab=reminders',
+            'company' => '/staff/companies/$parentId?tab=reminders',
+            _ => '/staff/leads/$parentId?tab=reminders',
+          };
+        }
+        return id.isNotEmpty ? '/staff/leads/$id?tab=reminders' : '/staff/crm/activities';
+      }(),
       _ => null,
     };
   }

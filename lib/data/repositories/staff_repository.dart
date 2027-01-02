@@ -174,4 +174,35 @@ class StaffRepository {
     );
     return str(res, const ['message']);
   }
+
+  /// PATCH /notifications/:id/lead-reactivation — SuperAdmin approves or
+  /// declines a lead reactivation request ([decision] 'accept' | 'decline').
+  Future<String> resolveLeadReactivation(String id, String decision) async => str(
+        asJson(await _api.patch('/notifications/$id/lead-reactivation', body: {'decision': decision})),
+        const ['message'],
+      );
+
+  /// POST /leads/:leadId/conversion-escalation/resolve — Manager / SuperAdmin
+  /// accepts lead re-allocation ([decision] = 'accept') or grants extra
+  /// conversion time ([decision] = 'make_more_time').
+  Future<String> resolveLeadConversionEscalation({
+    required String leadId,
+    required String decision,
+    int? extraDays,
+    String? extraTime,
+    String? notificationId,
+  }) async {
+    final res = asJson(
+      await _api.post(
+        '/leads/$leadId/conversion-escalation/resolve',
+        body: {
+          'decision': decision,
+          'extraDays': ?extraDays,
+          if (extraTime != null && extraTime.isNotEmpty) 'extraTime': extraTime,
+          if (notificationId != null && notificationId.isNotEmpty) 'notificationId': notificationId,
+        },
+      ),
+    );
+    return str(res, const ['message']);
+  }
 }

@@ -12,6 +12,8 @@ import 'package:rpc_builders_supply/features/staff/crm/contacts_screens.dart';
 import 'package:rpc_builders_supply/features/staff/crm/crm_records_models.dart';
 import 'package:rpc_builders_supply/features/staff/crm/crm_records_repository.dart';
 import 'package:rpc_builders_supply/features/staff/crm/customer_calendar.dart';
+import 'package:rpc_builders_supply/features/staff/crm/customer_detail_logic.dart';
+import 'package:rpc_builders_supply/features/staff/crm/customer_detail_screen.dart';
 import 'package:rpc_builders_supply/features/staff/crm/customers_screens.dart';
 import 'package:rpc_builders_supply/features/staff/crm/matched_vendors.dart';
 import 'package:rpc_builders_supply/features/staff/crm/order_quotation_sheet.dart';
@@ -29,6 +31,16 @@ final _customers = <Json>[
     'name': 'Ramesh Kumar',
     'mobile': '9876543210',
     'district': 'Coimbatore',
+    'address': '12 Main Road',
+    'pincode': '641001',
+    'childId': 'CHD-2027-1004',
+    'linkedCompany': {'_id': 'co1', 'companyId': 'PNT-2026-1001', 'name': 'kubendran traders'},
+    'periodicPurchaseTime': 'weekly',
+    'customerPurchaseType': 'bulk',
+    'projectStatus': 'ongoing',
+    'constructionStage': 'Foundation',
+    'customerRating': 4,
+    'buildingRating': 5,
     'isActive': true,
     'totalAmount': 1000,
     'paidAmount': 1000,
@@ -62,6 +74,9 @@ class _FakeRepo extends CrmRecordsRepository {
 
   @override
   Future<List<CustomerRecord>> customers() async => _customers.map(CustomerRecord.new).toList();
+
+  @override
+  Future<CustomerRecord> customer(String id) async => CustomerRecord(_customers.firstWhere((e) => e['_id'] == id));
 
   @override
   Future<List<OrderRecord>> orders() async => [];
@@ -99,7 +114,20 @@ class _FakeRepo extends CrmRecordsRepository {
 
   @override
   Future<List<ProductOption>> products() async => [
-    ProductOption({'_id': 'p1', 'productName': 'OPC 53', 'productCategory': 'Cement', 'subCategory': 'OPC'}),
+    ProductOption({
+      '_id': 'p1',
+      'productName': 'OPC 53',
+      'productCategory': 'Cement',
+      'subCategory': 'OPC',
+      'productType': 'primary',
+    }),
+    ProductOption({
+      '_id': 'p2',
+      'productName': 'FixIt Adhesive',
+      'productCategory': 'Adhesive',
+      'subCategory': 'Tile Bond',
+      'productType': 'secondary',
+    }),
   ];
 
   @override
@@ -580,6 +608,117 @@ void main() {
     expect(find.text('ASSIGNED LEADS'), findsOneWidget);
     expect(find.text('ASSIGNED CUSTOMERS'), findsOneWidget);
     expect(find.text('Commissioned agents'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('customer ordered products tree aggregates catalog and active customer orders', () {
+    final orders = [
+      OrderRecord({
+        '_id': 'o1',
+        'status': 'Confirmed',
+        'items': const [
+          {'name': 'OPC 53', 'quantity': 20},
+          {'name': 'Custom Unlisted Item', 'quantity': 3},
+        ],
+      }),
+      OrderRecord({
+        '_id': 'o2',
+        'status': 'Cancelled',
+        'items': const [
+          {'name': 'OPC 53', 'quantity': 99},
+        ],
+      }),
+    ];
+    final catalog = [
+      ProductOption({
+        '_id': 'p1',
+        'productName': 'OPC 53',
+        'productCategory': 'Cement',
+        'subCategory': 'OPC',
+        'productType': 'primary',
+      }),
+      ProductOption({
+        '_id': 'p2',
+        'productName': 'FixIt Adhesive',
+        'productCategory': 'Adhesive',
+        'subCategory': 'Tile Bond',
+        'productType': 'secondary',
+      }),
+    ];
+
+    final all = buildCustomerOrderedProducts(orders: orders, catalog: catalog);
+    expect(all.activeOrderCount, 1);
+    expect(all.allCount, 3);
+    expect(all.primaryCount, 2);
+    expect(all.secondaryCount, 1);
+    expect(all.boughtCount, 2);
+    expect(all.categories.map((c) => c.name).toList(), ['Cement', 'Ordered Item', 'Adhesive']);
+
+    final boughtOnly = buildCustomerOrderedProducts(
+      orders: orders,
+      catalog: catalog,
+      filter: OrderedProductFilter.bought,
+    );
+    expect(boughtOnly.categories.length, 2);
+    final cement = boughtOnly.categories.firstWhere((c) => c.name == 'Cement');
+    expect(cement.boughtProductCount, 1);
+    expect(cement.totalQty, 20);
+  });
+
+  testWidgets('customer detail renders Ordered Products tab with filters and Expand All', (tester) async {
+    await _pump(tester, const CustomerDetailScreen(customerId: 'c1', initialTab: 'ordered-products'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ordered Products'), findsOneWidget);
+    expect(find.text('All (2)'), findsOneWidget);
+    expect(find.text('Primary (1)'), findsOneWidget);
+    expect(find.text('Secondary (1)'), findsOneWidget);
+    expect(find.text('Bought Only (0)'), findsOneWidget);
+    expect(find.text('Auto-synced from 0 customer order(s)'), findsOneWidget);
+    expect(find.text('CATEGORY / SUBCATEGORY / PRODUCT'), findsOneWidget);
+
+    await tester.tap(find.text('Expand All'));
+    await tester.pumpAndSettle();
+    expect(find.text('OPC 53'), findsOneWidget);
+    expect(find.text('FixIt Adhesive'), findsOneWidget);
+
+    await tester.tap(find.text('Secondary (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('OPC 53'), findsNothing);
+    expect(find.text('FixIt Adhesive'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('customer detail Overview includes all Web fields (Child ID, Purchase prefs, Location URL)', (tester) async {
+    expect(
+      customerGoogleMapsHref('', 'Madurai, 625001'),
+      'https://www.google.com/maps/search/?api=1&query=Madurai%2C%20625001',
+    );
+    expect(customerGoogleMapsHref('https://maps.app.goo.gl/abc'), 'https://maps.app.goo.gl/abc');
+
+    await _pump(tester, const CustomerDetailScreen(customerId: 'c1'));
+    await tester.pumpAndSettle();
+
+    for (final label in [
+      'Child ID',
+      'CHD-2027-1004',
+      'Location URL',
+      'Open in Google Maps',
+      'Periodic Purchase Time',
+      'Weekly',
+      'Customer Purchase Type',
+      'Bulk',
+      'Project Status',
+      'Ongoing',
+      'Construction Stage',
+      'Foundation',
+      'Customer Rating',
+      'Building Rating',
+      'Created Date & Time',
+      'GST / Lead Ref',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
     expect(tester.takeException(), isNull);
   });
 }

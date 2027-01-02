@@ -172,6 +172,9 @@ List<PermNode> _tree() => [
       _n('products-create-edit', 'Add / Edit Product'),
       _n('product-configurator', 'Product Configurator'),
     ]),
+    _n('website-stages', 'Stage Management', [
+      _n('stages-list', 'Stage Management'),
+    ]),
     _n('website-deals', 'Deals of the Day', [
       _n('deals-list', 'Deals of the Day List'),
     ]),

@@ -10,14 +10,13 @@ import 'face/face_attendance_screen.dart';
 import 'hr_dashboard_screen.dart';
 import 'interviews/interview_form_screen.dart';
 import 'interviews/interviews_screen.dart';
+import 'salary/salary_screen.dart';
 import 'settings/hr_settings_screen.dart';
 import 'settings/incentive_template_form_screen.dart';
 import 'settings/shift_template_form_screen.dart';
 
 /// Routes under /staff owned by HR Management — the web's `erp/hr/*` routes
 /// (AppRoutes.jsx). Static segments (`new`, `templates`) come before `:id`.
-/// Salary (`erp/hr/salary/*`) has no backend yet: the web keeps it in
-/// browser storage, so it has no mobile route.
 final List<RouteBase> hrRoutes = [
   GoRoute(
     path: 'hr',
@@ -65,6 +64,10 @@ final List<RouteBase> hrRoutes = [
       GoRoute(
         path: 'requests',
         builder: (_, state) => AttendanceScreen(initialTab: state.uri.queryParameters['tab'] ?? 'leaves'),
+      ),
+      GoRoute(
+        path: 'salary',
+        builder: (_, state) => SalaryScreen(initialTab: state.uri.queryParameters['tab']),
       ),
       GoRoute(path: 'assets', builder: (_, _) => const AssetsScreen()),
       // Mobile only: face registration, and for HR the selfie log and registered faces.

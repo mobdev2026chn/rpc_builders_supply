@@ -12,15 +12,16 @@ import '../../../widgets/motion.dart';
 import '../widgets/panel_form.dart';
 import '../widgets/staff_widgets.dart';
 import 'activity_log_view.dart';
+import 'user_hierarchy_tab.dart';
 import 'users_export.dart';
 import 'users_models.dart';
 import 'users_repository.dart';
 import 'users_widgets.dart';
 
 // "Manage Roles & Users" — the web's User & Role Management page (`e1`,
-// /admin/erp/user-roles/{users,roles,activity}): the Staff Users, Roles &
-// Permissions and Activity Logs tabs, each with the web's KPI cards, filters,
-// Table / Cards views and row actions. Tables become card lists with a pager.
+// /admin/erp/user-roles/{users,roles,hierarchy,activity}): the Staff Users,
+// Roles & Permissions, User Hierarchy and Activity Logs tabs, each with the web's
+// KPI cards, filters, Table / Cards / Tree views and row actions.
 
 /// Users KPI cards (`st`).
 ({int total, int active, int suspended, int superAdmins}) staffUserStats(List<StaffUser> users) {
@@ -112,7 +113,7 @@ const _slate = Color(0xFF94A3B8);
 class UserManagementScreen extends StatelessWidget {
   const UserManagementScreen({super.key, this.initialTab});
 
-  /// `users`, `roles` or `activity` (from `?tab=`).
+  /// `users`, `roles`, `hierarchy` or `activity` (from `?tab=`).
   final String? initialTab;
 
   static const title = 'User & Role Management';
@@ -375,6 +376,7 @@ class _UserManagementBodyState extends State<_UserManagementBody> with TickerPro
     final keys = [
       if (perms.userView) 'users',
       if (perms.roleView) 'roles',
+      if (perms.userView) 'hierarchy',
       if (perms.userView) 'activity',
     ];
     if (keys.isEmpty) {
@@ -394,13 +396,28 @@ class _UserManagementBodyState extends State<_UserManagementBody> with TickerPro
     String label(String key) => switch (key) {
       'users' => 'Staff Users  ${users.length}',
       'roles' => 'Roles & Permissions  ${roles.length}',
+      'hierarchy' => 'User Hierarchy',
       _ => 'Activity Logs',
     };
     return Scaffold(
       appBar: AppBar(
         title: const LiveTitle(Text(UserManagementScreen.title)),
-flexibleSpace: const AppBarSkyline(),
-        actions: [ExportMenuButton(onExport: _export)],
+        flexibleSpace: const AppBarSkyline(),
+        actions: [
+          if (tab == 'hierarchy')
+            IconButton(
+              tooltip: 'Refresh',
+              onPressed: _loadingUsers
+                  ? null
+                  : () {
+                      _loadUsers();
+                      if (perms.roleView) _loadRoles();
+                    },
+              icon: const Icon(Icons.refresh_rounded),
+            )
+          else
+            ExportMenuButton(onExport: _export),
+        ],
         bottom: TabBar(
           controller: _tabs,
           isScrollable: true,
@@ -415,6 +432,7 @@ flexibleSpace: const AppBarSkyline(),
                   switch (k) {
                     'users' => Icons.person_outline_rounded,
                     'roles' => Icons.verified_user_outlined,
+                    'hierarchy' => Icons.account_tree_outlined,
                     _ => Icons.history_rounded,
                   },
                   size: 19,
@@ -426,7 +444,7 @@ flexibleSpace: const AppBarSkyline(),
         ),
       ),
       floatingActionButton: switch (tab) {
-        'users' when perms.userCreate => FloatingActionButton.extended(
+        ('users' || 'hierarchy') when perms.userCreate => FloatingActionButton.extended(
           heroTag: 'new-user',
           backgroundColor: c.action,
           foregroundColor: Colors.white,
@@ -470,6 +488,19 @@ flexibleSpace: const AppBarSkyline(),
                 onAction: _roleAction,
                 onAdd: _newRole,
               ),
+              'hierarchy' => UserHierarchyTab(
+                kpis: _staffUserKpis(c, users),
+                users: _users,
+                roles: roles,
+                error: _usersError,
+                loading: _loadingUsers,
+                onReload: () async {
+                  await Future.wait([
+                    _loadUsers(),
+                    if (perms.roleView) _loadRoles(),
+                  ]);
+                },
+              ),
               _ => _ActivityTab(
                 stats: _activityStats,
                 viewKey: _activityKey,
@@ -485,6 +516,16 @@ flexibleSpace: const AppBarSkyline(),
 // ═══════════════════════════════════════════════════════════════════════════
 // Shared bits
 // ═══════════════════════════════════════════════════════════════════════════
+
+Widget _staffUserKpis(PanelColors c, List<StaffUser> users) {
+  final stats = staffUserStats(users);
+  return _KpiCards([
+    ('Total Staff Users', '${stats.total}', 'Accounts', Icons.person_outline_rounded, _blue),
+    ('Active Users', '${stats.active}', 'Enabled', Icons.check_circle_outline_rounded, _green),
+    ('Suspended', '${stats.suspended}', 'Disabled', Icons.block_rounded, c.danger),
+    ('SuperAdmins', '${stats.superAdmins}', 'System', Icons.verified_user_outlined, _purple),
+  ]);
+}
 
 /// The four / six `rpc-kpi-card`s above a tab, two to a row.
 class _KpiCards extends StatelessWidget {
@@ -769,7 +810,6 @@ class _UsersTabState extends State<_UsersTab> with AutomaticKeepAliveClientMixin
       return widget.error != null ? MessageView.error(widget.error!, onRetry: widget.onReload) : const LoadingView();
     }
     final perms = UserRolePerms.of(context);
-    final stats = staffUserStats(users);
     final list = filterStaffUsers(
       users,
       roles: widget.roles,
@@ -789,12 +829,7 @@ class _UsersTabState extends State<_UsersTab> with AutomaticKeepAliveClientMixin
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
         children: [
-          _KpiCards([
-            ('Total Staff Users', '${stats.total}', 'Accounts', Icons.person_outline_rounded, _blue),
-            ('Active Users', '${stats.active}', 'Enabled', Icons.check_circle_outline_rounded, _green),
-            ('Suspended', '${stats.suspended}', 'Disabled', Icons.block_rounded, c.danger),
-            ('SuperAdmins', '${stats.superAdmins}', 'System', Icons.verified_user_outlined, _purple),
-          ]),
+          _staffUserKpis(c, users),
           const SizedBox(height: 12),
           _Toolbar(
             hint: 'Search users by name, email, or phone...',

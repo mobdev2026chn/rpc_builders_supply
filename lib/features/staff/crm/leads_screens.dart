@@ -631,6 +631,14 @@ class _LeadsListScreenState extends State<LeadsListScreen> with TickerProviderSt
 
   int? get _conversionDays => _crmSettings == null ? null : leadConversionDays(_crmSettings!);
 
+  String? get _conversionTime => _crmSettings == null ? null : leadConversionTime(_crmSettings!);
+
+  bool get _hasConversionConfig =>
+      _crmSettings != null &&
+      (leadConversionRawDays(_crmSettings!) != null || _crmSettings!.containsKey('longFollowUpConversionTime'));
+
+  bool get _conversionActive => _crmSettings != null && isLeadConversionLimitActive(_crmSettings!);
+
   String get _activeNotice =>
       'Active leads cannot be manually deactivated. They become inactive automatically when there are '
       '${leadInactivityRuleText(_inactivityDays)}.';
@@ -930,11 +938,15 @@ class _LeadsListScreenState extends State<LeadsListScreen> with TickerProviderSt
           ),
         if (perms.scope.isSuperAdmin) ...[
           Tooltip(
-            message: _conversionDays != null
-                ? 'Long Follow-up conversion limit: $_conversionDays day(s)'
-                : 'Configure Long Follow-up conversion days',
+            message: _conversionActive
+                ? 'Common lead-to-customer target: ${_conversionDays ?? 0} day(s) at ${formatConversionTime12h(_conversionTime ?? '00:00')}'
+                : 'Configure common lead-to-customer conversion target',
             child: CrmHeaderButton(
-              label: _conversionDays == null ? 'Conversion Setup' : 'Conversion Setup: ${_conversionDays}d',
+              label: !_hasConversionConfig
+                  ? 'Conversion Setup'
+                  : (_conversionActive
+                      ? 'Conversion Setup: ${_conversionDays ?? 0}d · ${formatConversionTime12h(_conversionTime ?? '00:00')}'
+                      : 'Conversion Setup: Off'),
               icon: Icons.schedule_rounded,
               onPressed: () async {
                 if (await showCrmConversionSetupSheet(context) && mounted) {

@@ -219,6 +219,7 @@ class _WebsiteDashboardScreenState extends State<WebsiteDashboardScreen> {
       (Icons.info_outline, 'About Us', 'Company history & leadership', '/staff/website/about'),
       (Icons.support_agent_outlined, 'Services', 'Service packages & details', '/staff/website/services'),
       (Icons.shopping_bag_outlined, 'Products Catalog', 'Inventory prices & specifications', '/staff/website/products'),
+      (Icons.account_tree_outlined, 'Stage Management', 'Construction stages & product mapping', '/staff/website/stages'),
       (Icons.article_outlined, 'Blog Management', 'Banner, categories & Tiptap articles', '/staff/website/blogs'),
     ];
     return [

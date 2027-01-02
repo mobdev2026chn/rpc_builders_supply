@@ -231,6 +231,10 @@ void main() {
         ]),
         ['A', 'B', 'C', 'D'],
       );
+      expect(dispatchMaxDeliveryCharge(const []), isNull);
+      expect(dispatchMaxDeliveryCharge([{'totalAmount': 129.8}]), 129.8);
+      expect(dispatchMaxDeliveryCharge([{'sellingPrice': 100.4}, {'subtotal': 29.4}]), 129.8);
+      expect(dispatchMaxDeliveryCharge([{'totalAmount': 0}]), 0);
     });
   });
 
@@ -400,20 +404,24 @@ void main() {
       expect(find.text('Dispatch Order: ORD-1'), findsOneWidget);
       expect(find.text('Assigned Vendor: Kovai Transports · Agreed Rate: ₹0'), findsOneWidget);
       expect(find.text('61 KM'), findsOneWidget); // server distance replaces the estimate
-
-      await tester.tap(find.text('Confirm Dispatch'));
-      await tester.pumpAndSettle();
-      expect(find.text('Please enter delivery person name'), findsOneWidget);
-      expect(repo.calls, isEmpty);
+      expect(find.text('Max allowed: ₹50,000'), findsOneWidget);
 
       await tester.enterText(find.widgetWithText(TextFormField, 'Delivery Person Name *'), 'Ravi');
       await tester.enterText(find.widgetWithText(TextFormField, 'Vehicle Number *'), 'TN 66 Z 1');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Delivery Charge (₹)'), '60000');
+      await tester.tap(find.text('Confirm Dispatch'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delivery charge cannot exceed Order Amount (₹50,000)'), findsOneWidget);
+      expect(repo.calls, isEmpty);
+
+      await tester.enterText(find.widgetWithText(TextFormField, 'Delivery Charge (₹)'), '500');
       await tester.tap(find.text('Confirm Dispatch'));
       await tester.pumpAndSettle();
 
       final status = repo.calls.firstWhere((c) => c.$1 == 'status');
       expect(status.$2, 'o1');
       expect(status.$3['status'], 'Dispatched');
+      expect(status.$3['charges'], 500);
       expect(status.$3['orderNumber'], 'ORD-1');
       expect(asJson(status.$3['dispatchDetails'])['deliveryPersonPhone'], '9123456789');
       final create = repo.calls.firstWhere((c) => c.$1 == 'create');
@@ -422,6 +430,32 @@ void main() {
       expect(create.$3['deliveryVendorId'], 'v1');
       expect(find.text('Order ORD-1 dispatched successfully!'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Delivery Charge helper reflects ₹129.8 max allowed and ₹0 cap', (tester) async {
+      await _pump(
+        tester,
+        DispatchFormScreen(
+          title: 'Dispatch Order: SO-2026-000129',
+          orders: [Order({'_id': 'o129', 'orderNumber': 'SO-2026-000129', 'totalAmount': 129.8})],
+          strict: true,
+          onSubmit: (_) async => 'ok',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Max allowed: ₹129.8'), findsOneWidget);
+
+      await _pump(
+        tester,
+        DispatchFormScreen(
+          title: 'Dispatch Order: SO-ZERO',
+          orders: [Order({'_id': 'o0', 'orderNumber': 'SO-ZERO', 'totalAmount': 0})],
+          strict: true,
+          onSubmit: (_) async => 'ok',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Order Amount is ₹0 — Delivery Charge cannot exceed ₹0.'), findsOneWidget);
     });
   });
 

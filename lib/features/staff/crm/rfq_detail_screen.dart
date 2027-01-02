@@ -14,6 +14,7 @@ import '../widgets/staff_widgets.dart';
 import 'crm_records_models.dart';
 import 'crm_records_repository.dart';
 import 'crm_records_widgets.dart';
+import 'rfq_form_logic.dart';
 import 'rfq_sheets.dart';
 import 'rfq_web_logic.dart';
 
@@ -172,10 +173,17 @@ Future<bool> rfqOpenMoveToOrder(BuildContext context, RfqRecord rfq, {String tab
   return res == true;
 }
 
-/// The row menu of the web list (`wn`): View Details; while pending and
-/// with update — Review Credit Limit Request (super admin, request waiting),
-/// Move to Order, Decline RFQ; Credit Limit (update); Restore to Pending
-/// (declined, update); View / Generate Quotation Invoice; Delete RFQ.
+/// Opens Edit RFQ (`CustomerRFQ.jsx` `Edit RFQ`); true when saved.
+Future<bool> rfqOpenEdit(BuildContext context, RfqRecord rfq) async {
+  final res = await context.push<bool>('/staff/rfqs/${rfq.id}/edit', extra: rfq);
+  return res == true;
+}
+
+/// The row menu of the web list (`CustomerRFQ.jsx`): View Details; while not
+/// moved to order and with update — Edit RFQ; while pending and with update —
+/// Review Credit Limit Request (super admin, request waiting), Move to Order,
+/// Decline RFQ; Credit Limit (update); Restore to Pending (declined, update);
+/// View / Generate Quotation Invoice; divider + Delete RFQ.
 Widget rfqActionsMenu(
   BuildContext context,
   RfqRecord r, {
@@ -188,48 +196,99 @@ Widget rfqActionsMenu(
   final status = str(r.raw, const ['status'], 'Pending').toLowerCase();
   final pending = status == 'pending';
   final declined = status == 'declined' || status == 'rejected';
+  final movedToOrder = rfqIsMovedToOrder(r.raw);
   final waiting = r.raw['creditApprovalStatus'] == 'pending';
-  return crmMenu(context, [
-    CrmMenuItem('View Details', Icons.visibility_outlined, onOpen),
-    if (pending && perms.update) ...[
-      if (waiting && perms.superAdmin)
-        CrmMenuItem('Review Credit Limit Request', Icons.fact_check_outlined, () async {
-          final ok = await showRfqReviewCreditSheet(
-            context,
-            r,
-            customers: customers,
-            orders: orders == null ? null : [for (final o in orders) o.raw],
-          );
-          await after(ok == true);
-        }),
+  const blue = Color(0xFF2563EB);
+  const sky = Color(0xFF0284C7);
+  const green = Color(0xFF16A34A);
+  const orange = Color(0xFFEA580C);
+  return crmMenu(
+    context,
+    boxed: true,
+    [
       CrmMenuItem(
-        waiting ? 'Move to Order (credit request waiting)' : 'Move to Order',
-        Icons.check_circle_outline_rounded,
-        () async => after(await rfqOpenMoveToOrder(context, r)),
+        'View Details',
+        Icons.visibility_outlined,
+        onOpen,
+        iconColor: blue,
+        color: context.panel.textPrimary,
+        bold: true,
       ),
-      CrmMenuItem('Decline RFQ', Icons.block_rounded, () async => after(await rfqDecline(context, r))),
+      if (!movedToOrder && perms.update)
+        CrmMenuItem(
+          'Edit RFQ',
+          Icons.edit_outlined,
+          () async => after(await rfqOpenEdit(context, r)),
+          color: sky,
+          bold: true,
+        ),
+      if (pending && perms.update) ...[
+        if (waiting && perms.superAdmin)
+          CrmMenuItem(
+            'Review Credit Limit Request',
+            Icons.verified_user_outlined,
+            () async {
+              final ok = await showRfqReviewCreditSheet(
+                context,
+                r,
+                customers: customers,
+                orders: orders == null ? null : [for (final o in orders) o.raw],
+              );
+              await after(ok == true);
+            },
+            color: green,
+            bold: true,
+          ),
+        CrmMenuItem(
+          waiting ? 'Move to Order (credit request waiting)' : 'Move to Order',
+          Icons.check_circle_outline_rounded,
+          () async => after(await rfqOpenMoveToOrder(context, r)),
+          color: green,
+          bold: true,
+        ),
+        CrmMenuItem(
+          'Decline RFQ',
+          Icons.cancel_outlined,
+          () async => after(await rfqDecline(context, r)),
+          color: orange,
+          bold: true,
+        ),
+      ],
+      if (perms.update)
+        CrmMenuItem(
+          'Credit Limit',
+          Icons.verified_user_outlined,
+          () async => after(await rfqOpenMoveToOrder(context, r, tab: 'credit')),
+          color: sky,
+          bold: true,
+        ),
+      if (declined && perms.update)
+        CrmMenuItem(
+          'Restore to Pending',
+          Icons.refresh_rounded,
+          () async => after(await rfqRestore(context, r)),
+          color: sky,
+          bold: true,
+        ),
+      if (r.invoiceNumber.isNotEmpty || perms.update)
+        CrmMenuItem(
+          r.invoiceNumber.isNotEmpty ? 'View Quotation Invoice' : 'Generate Quotation Invoice',
+          Icons.description_outlined,
+          () => showRfqInvoice(context, r, onGenerated: () => after(true)),
+          color: blue,
+          bold: true,
+        ),
+      if (perms.delete)
+        CrmMenuItem(
+          'Delete RFQ',
+          Icons.delete_outline_rounded,
+          () async => after(await rfqDelete(context, r)),
+          destructive: true,
+          bold: true,
+          dividerBefore: true,
+        ),
     ],
-    if (perms.update)
-      CrmMenuItem(
-        'Credit Limit',
-        Icons.account_balance_wallet_outlined,
-        () async => after(await rfqOpenMoveToOrder(context, r, tab: 'credit')),
-      ),
-    if (declined && perms.update)
-      CrmMenuItem('Restore to Pending', Icons.restore_rounded, () async => after(await rfqRestore(context, r))),
-    CrmMenuItem(
-      r.invoiceNumber.isNotEmpty ? 'View Quotation Invoice' : 'Generate Quotation Invoice',
-      Icons.receipt_long_outlined,
-      () => showRfqInvoice(context, r, onGenerated: () => after(true)),
-    ),
-    if (perms.delete)
-      CrmMenuItem(
-        'Delete RFQ',
-        Icons.delete_outline_rounded,
-        () async => after(await rfqDelete(context, r)),
-        destructive: true,
-      ),
-  ]);
+  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -352,6 +411,7 @@ class _RfqDetailScreenState extends State<RfqDetailScreen> {
     final status = str(t, const ['status'], 'Pending');
     final pending = status.toLowerCase() == 'pending';
     final declined = status.toLowerCase() == 'declined' || status.toLowerCase() == 'rejected';
+    final movedToOrder = rfqIsMovedToOrder(t);
     final isCustomer = r.isCustomerOrCompany;
     final items = asJsonList(t['items']);
     final ordered = items.where(rfqItemOrdered).length;
@@ -384,36 +444,74 @@ flexibleSpace: const AppBarSkyline(),
         actions: [
           Center(child: Pill(status, color: rfqStatusColor(context, status), dense: true)),
           crmMenu(context, [
+            if (!movedToOrder && perms.update)
+              CrmMenuItem(
+                'Edit RFQ',
+                Icons.edit_outlined,
+                () async => _after(await rfqOpenEdit(context, r)),
+                color: const Color(0xFF0284C7),
+                bold: true,
+              ),
             if (perms.update && pending && r.raw['creditApprovalStatus'] == 'pending' && perms.superAdmin)
-              CrmMenuItem('Review Credit Limit Request', Icons.fact_check_outlined, () async {
-                final ok = await showRfqReviewCreditSheet(context, r);
-                if (ok == true) _after(true);
-              }),
+              CrmMenuItem(
+                'Review Credit Limit Request',
+                Icons.verified_user_outlined,
+                () async {
+                  final ok = await showRfqReviewCreditSheet(context, r);
+                  if (ok == true) _after(true);
+                },
+                color: const Color(0xFF16A34A),
+                bold: true,
+              ),
             if (perms.update && pending)
-              CrmMenuItem('Decline RFQ', Icons.block_rounded, () async {
-                if (await rfqDecline(context, r) && context.mounted) Navigator.of(context).pop(true);
-              }, destructive: true),
+              CrmMenuItem(
+                'Decline RFQ',
+                Icons.cancel_outlined,
+                () async {
+                  if (await rfqDecline(context, r) && context.mounted) Navigator.of(context).pop(true);
+                },
+                color: const Color(0xFFEA580C),
+                bold: true,
+              ),
             if (perms.update)
               CrmMenuItem(
                 'Credit Limit',
-                Icons.account_balance_wallet_outlined,
+                Icons.verified_user_outlined,
                 () async => _after(await rfqOpenMoveToOrder(context, r, tab: 'credit')),
+                color: const Color(0xFF0284C7),
+                bold: true,
               ),
             if (perms.update && declined)
-              CrmMenuItem('Restore RFQ', Icons.restore_rounded, () async {
-                if (await rfqRestore(context, r) && context.mounted) Navigator.of(context).pop(true);
-              }),
-            CrmMenuItem(
-              invoice.isNotEmpty ? 'View Quotation Invoice' : 'Generate Quotation Invoice',
-              Icons.receipt_long_outlined,
-              () => showRfqInvoice(context, r, onGenerated: () => _after(true)),
-            ),
+              CrmMenuItem(
+                'Restore RFQ',
+                Icons.refresh_rounded,
+                () async {
+                  if (await rfqRestore(context, r) && context.mounted) Navigator.of(context).pop(true);
+                },
+                color: const Color(0xFF0284C7),
+                bold: true,
+              ),
+            if (invoice.isNotEmpty || perms.update)
+              CrmMenuItem(
+                invoice.isNotEmpty ? 'View Quotation Invoice' : 'Generate Quotation Invoice',
+                Icons.description_outlined,
+                () => showRfqInvoice(context, r, onGenerated: () => _after(true)),
+                color: const Color(0xFF2563EB),
+                bold: true,
+              ),
             if (perms.delete)
-              CrmMenuItem('Delete RFQ', Icons.delete_outline_rounded, () async {
-                if (await rfqDelete(context, r, fromDetail: true) && context.mounted) {
-                  Navigator.of(context).pop(true);
-                }
-              }, destructive: true),
+              CrmMenuItem(
+                'Delete RFQ',
+                Icons.delete_outline_rounded,
+                () async {
+                  if (await rfqDelete(context, r, fromDetail: true) && context.mounted) {
+                    Navigator.of(context).pop(true);
+                  }
+                },
+                destructive: true,
+                bold: true,
+                dividerBefore: true,
+              ),
           ]),
         ],
       ),

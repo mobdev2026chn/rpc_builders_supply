@@ -25,7 +25,11 @@ class WebsiteProduct {
     return str(raw, const ['productCategory', 'category'], 'General');
   }
 
-  String get subCategory => str(raw, const ['subCategory', 'subcategory', 'subCategoryName']);
+  String get subCategory => str(raw, const ['subCategory', 'subcategory', 'subCategoryName', 'productSubCategory']);
+  String get productType {
+    final t = str(raw, const ['productType'], 'primary').trim().toLowerCase();
+    return t.isEmpty ? 'primary' : t;
+  }
   String get brand => str(raw, const ['brand']);
   String get grade => str(raw, const ['grade']);
   String get productCode => str(raw, const ['productCode', 'sku']);
@@ -402,4 +406,55 @@ class WebsiteRepository {
   /// PUT /product-categories/reorder { orderedIds }.
   Future<void> reorderProductCategories(List<String> orderedIds) =>
       api.put('/product-categories/reorder', body: {'orderedIds': orderedIds});
+
+  // ── Stages (AdminStageManagement.jsx / stageApi.js) ──
+  Future<List<StageRecord>> stages({String? search}) async {
+    final res = await api.get(
+      '/stages',
+      query: search != null && search.trim().isNotEmpty ? {'search': search.trim()} : null,
+    );
+    return listFrom(res, const ['stages', 'data']).map(StageRecord.new).toList();
+  }
+
+  Future<StageRecord> createStage(Json body) async =>
+      StageRecord(objectFrom(await api.post('/stages', body: body), const ['stage', 'data']));
+
+  Future<StageRecord> updateStage(String id, Json body) async =>
+      StageRecord(objectFrom(await api.put('/stages/$id', body: body), const ['stage', 'data']));
+
+  Future<void> deleteStage(String id) => api.delete('/stages/$id');
+}
+
+/// Construction stage mapped to product types, categories, subcategories, and
+/// product names (`GET /stages` — `Backend/src/models/stage.model.js`).
+class StageRecord {
+  StageRecord(this.raw);
+  final Json raw;
+
+  String get id => idOf(raw);
+  String get stageName => str(raw, const ['stageName']);
+  String get description => str(raw, const ['description']);
+  List<String> get productCategories => _strList(raw['productCategories']);
+  List<String> get products => _strList(raw['products']);
+  List<String> get subcategories => _strList(raw['subcategories']);
+  List<String> get productNames => _strList(raw['productNames']);
+  int get order => numOr(raw, const ['order']).toInt();
+
+  static List<String> _strList(Object? v) {
+    if (v is! List) return const [];
+    return v.map((e) => '${e ?? ''}'.trim()).where((s) => s.isNotEmpty).toList();
+  }
+
+  bool matches(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    final haystack = [
+      stageName,
+      ...productCategories,
+      ...products,
+      ...subcategories,
+      ...productNames,
+    ].join(' ').toLowerCase();
+    return haystack.contains(q);
+  }
 }

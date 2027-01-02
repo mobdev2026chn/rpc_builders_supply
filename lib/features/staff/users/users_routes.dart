@@ -41,6 +41,10 @@ final List<RouteBase> usersRoutes = [
         ),
       ),
       GoRoute(
+        path: 'hierarchy',
+        builder: (_, _) => const UserManagementScreen(initialTab: 'hierarchy'),
+      ),
+      GoRoute(
         path: 'activity',
         builder: (_, _) => const UserManagementScreen(initialTab: 'activity'),
       ),

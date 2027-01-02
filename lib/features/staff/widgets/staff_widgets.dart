@@ -864,16 +864,15 @@ class _StaffDrawerState extends State<StaffDrawer> with SingleTickerProviderStat
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'RPC Builders',
+                          'RPC Builder Supply',
                           style: AppFonts.panel(size: 16, weight: FontWeight.w800, color: c.textPrimary),
                         ),
                         Text(
-                          'ERP WORKSPACE',
+                          'Build Your Constructions',
                           style: AppFonts.panel(
-                            size: 10,
-                            weight: FontWeight.w600,
-                            letterSpacing: 1.4,
-                            color: c.action,
+                            size: 11,
+                            weight: FontWeight.w500,
+                            color: c.textMuted,
                           ),
                         ),
                       ],
@@ -978,25 +977,56 @@ class _StaffDrawerState extends State<StaffDrawer> with SingleTickerProviderStat
             ),
             const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-              child: tile(
-                id: 'profile',
-                icon: Icons.person_outline_rounded,
-                label: 'My Profile',
-                onTap: () => _open('profile', '/staff/profile'),
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  tile(
+                    id: 'profile',
+                    icon: Icons.person_outline_rounded,
+                    label: 'My Profile',
+                    onTap: () => _open('profile', '/staff/profile'),
+                  ),
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Logout'),
+                            content: const Text('Are you sure you want to logout of your account?'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                              FilledButton(
+                                style: FilledButton.styleFrom(backgroundColor: c.danger, foregroundColor: Colors.white),
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Logout'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirm != true || !context.mounted) return;
+                        staffNavSelection.value = 'dashboard';
+                        Navigator.pop(context);
+                        await context.read<AuthController>().signOut();
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: c.danger,
+                        backgroundColor: c.danger.withValues(alpha: 0.05),
+                        side: BorderSide(color: c.danger.withValues(alpha: 0.32)),
+                        alignment: Alignment.centerLeft,
+                        minimumSize: const Size.fromHeight(44),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.logout_rounded, size: 19),
+                      label: Text('Logout', style: AppFonts.panel(size: 14.5, weight: FontWeight.w600, color: c.danger)),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            ListTile(
-              leading: Icon(Icons.logout_rounded, color: c.danger),
-              title: Text(
-                'Sign out',
-                style: AppFonts.panel(size: 14.5, weight: FontWeight.w500, color: c.danger),
-              ),
-              onTap: () async {
-                staffNavSelection.value = 'dashboard';
-                Navigator.pop(context);
-                await context.read<AuthController>().signOut();
-              },
             ),
           ],
         ),

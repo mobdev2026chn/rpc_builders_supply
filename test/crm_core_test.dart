@@ -135,12 +135,20 @@ class _FakeCrmRepository extends CrmCoreRepository {
   @override
   Future<Json> leadEnums() async => const {};
 
+  Json? savedCrmSettings;
+
   @override
   Future<Json> crmSettings() async => {
     'leadActivityInactivityDays': 30,
     'lastOrderInactivityDays': 90,
     'autoInactivationEnabled': true,
   };
+
+  @override
+  Future<Json> updateCrmSettings(Json body) async {
+    savedCrmSettings = body;
+    return body;
+  }
 
   @override
   Future<void> updateLeadType(String id, String leadType) async {}
@@ -443,6 +451,27 @@ void main() {
     }
     expect(find.text('From Date – To Date'), findsOneWidget);
     expect(find.text('Clear'), findsNothing);
+
+    // Open Lead Conversion Setup sheet and verify both sections + Make More Time fields.
+    await tester.tap(find.text('Conversion Setup'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lead Conversion Setup'), findsOneWidget);
+    expect(find.text('Lead-to-Customer Conversion Target'), findsOneWidget);
+    expect(find.text('“Make More Time” Max Limit (For Manager Extension)'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('12:00 AM'), findsNWidgets(2));
+    await tester.tap(find.text('Save Setup'));
+    await tester.pumpAndSettle();
+    final fakeRepo = CrmCoreRepository.of(tester.element(find.byType(LeadsListScreen))) as _FakeCrmRepository;
+    expect(fakeRepo.savedCrmSettings, {
+      'leadConversionDays': 5,
+      'leadConversionTime': '00:00',
+      'longFollowUpConversionDays': 5,
+      'longFollowUpConversionTime': '00:00',
+      'makeMoreTimeMaxDays': 2,
+      'makeMoreTimeMaxTime': '00:00',
+    });
     expect(tester.takeException(), isNull);
   });
 
@@ -663,11 +692,16 @@ void main() {
       'Customer Category *',
       'Customer Type *',
       'Product Category Type',
+      'Product Category',
+      'Product Subcategory',
       'Products',
+      'Lead Stage *',
+      'Assigned Staff *',
       'Add Contact',
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    expect(find.text('Enter company name'), findsOneWidget);
     expect(
       find.textContaining('Additional Contacts', findRichText: true),
       findsOneWidget,
@@ -675,7 +709,7 @@ void main() {
     expect(find.text('Customer / Company Name'), findsNothing);
     expect(find.text('Construction Stage *'), findsNothing);
     expect(find.text('Select category first'), findsOneWidget);
-    expect(find.text('Select product category type first'), findsOneWidget);
+    expect(find.text('Select product category type first'), findsWidgets);
     await tester.tap(find.text('Save Lead'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Please enter mobile number'), findsOneWidget);
@@ -686,6 +720,7 @@ void main() {
     expect(find.text('Address is required'), findsOneWidget);
     expect(find.text('Please select customer category'), findsOneWidget);
     expect(find.text('Please select customer type'), findsOneWidget);
+    expect(find.text('Please select assigned staff'), findsOneWidget);
     // Company Name is required only for the Company category.
     expect(find.text('Please select a company name'), findsNothing);
     expect(tester.takeException(), isNull);

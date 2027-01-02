@@ -5,6 +5,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/json.dart';
 import '../../../widgets/common.dart';
+import '../settings/invoice_settings_tab.dart' show InvoiceDocumentCard;
+import '../settings/settings_repository.dart';
 import '../staff_nav.dart';
 import '../widgets/panel_form.dart';
 import '../widgets/staff_widgets.dart';
@@ -281,8 +283,8 @@ class RfqTotalBar extends StatelessWidget {
 // ─── Quotation invoice ─────────────────────────────────────────────────────
 
 /// Generates the quotation invoice when the RFQ has none (POST
-/// /rfqs/:id/invoice/generate), then shows it — the web's "Generate / View
-/// Quotation Invoice".
+/// /rfqs/:id/invoice/generate), then shows the web-parity Quotation Invoice
+/// modal (`CustomerRFQ.jsx` + `InvoiceTemplate.jsx`).
 Future<void> showRfqInvoice(BuildContext context, RfqRecord rfq, {VoidCallback? onGenerated}) async {
   var invoice = rfq.invoice;
   if (str(invoice, const ['invoiceNumber']).isEmpty) {
@@ -294,165 +296,52 @@ Future<void> showRfqInvoice(BuildContext context, RfqRecord rfq, {VoidCallback? 
     if (!done || !context.mounted) return;
     onGenerated?.call();
   }
+  Json? invoiceSettings;
+  if (asJson(invoice['settingsSnapshot']).isEmpty) {
+    try {
+      invoiceSettings = await SettingsRepository.of(context).invoice();
+    } catch (_) {
+      // Fall back cleanly to built-in company defaults / snapshot if unavailable.
+    }
+  }
+  if (!context.mounted) return;
   final inv = invoice;
+  final invNo = str(inv, const ['invoiceNumber'], 'Quotation Invoice');
   await showPanelSheet<void>(
     context,
-    title: '${str(inv, const ['invoiceNumber'], 'Quotation Invoice')}${rfq.number.isEmpty ? '' : ' — ${rfq.number}'}',
-    builder: (ctx) => RfqInvoiceView(invoice: inv, rfq: rfq.raw),
+    title: '$invNo${rfq.number.isEmpty ? '' : ' — ${rfq.number}'}',
+    builder: (ctx) => RfqInvoiceView(invoice: inv, rfq: rfq.raw, settings: invoiceSettings),
   );
 }
 
-/// A date the invoice stores either as ISO or as display text.
-String _dateText(Object? v) {
-  final s = v == null ? '' : '$v';
-  if (s.isEmpty) return '—';
-  final d = DateTime.tryParse(s);
-  return d == null ? s : Fmt.date(d.toLocal());
-}
-
-/// The invoice document's data: header, Bill To, lines, tax split, total,
-/// amount in words and terms.
+/// Renders the full Quotation Invoice document matching `InvoiceTemplate.jsx`.
 class RfqInvoiceView extends StatelessWidget {
-  const RfqInvoiceView({super.key, required this.invoice, required this.rfq});
+  const RfqInvoiceView({super.key, required this.invoice, required this.rfq, this.settings});
   final Json invoice;
   final Json rfq;
+  final Json? settings;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.panel;
-    final e = invoice;
-    final settings = asJson(e['settingsSnapshot']);
-    final title = str(e, const ['invoiceTitle'], str(settings, const ['invoiceTitle'], 'INVOICE'));
-    final quotation = title.toLowerCase().contains('quotation') || e['isQuotation'] == true;
-    final customer = e['customer'] is Map
-        ? asJson(e['customer'])
-        : {
+    final customer = invoice['customer'] is Map
+        ? asJson(invoice['customer'])
+        : <String, dynamic>{
             ...rfq,
             'name': str(rfq, const ['customerName', 'name']),
+            'company': str(rfq, const ['companyName', 'company']),
             'address': str(rfq, const ['deliveryAddress', 'address', 'location']),
-            'gstin': str(rfq, const ['gstNumber', 'gstin']),
+            'gstin': str(rfq, const ['gstNumber', 'gstin', 'gst']),
           };
-    final address = str(customer, const ['address', 'location']).isNotEmpty
-        ? str(customer, const ['address', 'location'])
-        : [
-            str(customer, const ['district']),
-            str(customer, const ['state']),
-            str(customer, const ['pincode']),
-          ].where((s) => s.isNotEmpty).join(', ');
-    final email = str(customer, const ['email']);
-    final lines = asJsonList(e['items']);
-    final total = e['totalAmount'] == null ? numOr(rfq, const ['totalAmount']) : numOr(e, const ['totalAmount']);
-    final paid = e['paidAmount'] == null ? numOr(rfq, const ['paidAmount']) : numOr(e, const ['paidAmount']);
-    final balance = total - paid > 0 ? total - paid : 0;
-    final subtotal = numOr(e, const ['subtotal']) != 0 ? numOr(e, const ['subtotal']) : (total / 1.18 * 100).round() / 100;
-    final tax = numOr(e, const ['taxAmount']) != 0
-        ? numOr(e, const ['taxAmount'])
-        : ((total - subtotal) * 100).round() / 100;
-    final cgst = numOr(e, const ['cgstAmount']) != 0 ? numOr(e, const ['cgstAmount']) : (tax / 2 * 100).round() / 100;
-    final sgst = numOr(e, const ['sgstAmount']) != 0
-        ? numOr(e, const ['sgstAmount'])
-        : ((tax - cgst) * 100).round() / 100;
-    final freight = numOr(e, const ['freightAmount']);
-    final terms = str(settings, const ['termsAndConditions'], str(e, const ['termsAndConditions']))
-        .split('\n')
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
-    final small = AppFonts.panel(size: 12, color: c.textMuted);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(title, style: AppFonts.panel(size: 16, weight: FontWeight.w800, color: c.textPrimary)),
-        const SizedBox(height: 6),
-        InfoRow('Invoice No.', str(e, const ['invoiceNumber'])),
-        InfoRow('Date', _dateText(e['invoiceDate'] ?? e['generatedAt'])),
-        InfoRow('Due Date', _dateText(e['dueDate'])),
-        const PanelSectionTitle('Bill To:'),
-        PanelCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                str(customer, const ['name', 'customerName']),
-                style: AppFonts.panel(size: 14, weight: FontWeight.w700, color: c.textPrimary),
-              ),
-              if (str(customer, const ['company']).isNotEmpty) Text(str(customer, const ['company']), style: small),
-              Text(str(customer, const ['mobile', 'phone']), style: small),
-              if (address.isNotEmpty) Text(address, style: small),
-              if (email.isNotEmpty && email != '-') Text(email, style: small),
-              if (str(customer, const ['gst', 'gstin']).isNotEmpty)
-                Text('GSTIN: ${str(customer, const ['gst', 'gstin'])}', style: small),
-            ],
-          ),
-        ),
-        const PanelSectionTitle('Items'),
-        for (final it in lines)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        str(it, const ['name']),
-                        style: AppFonts.panel(size: 13.5, weight: FontWeight.w600, color: c.textPrimary),
-                      ),
-                      if (str(it, const ['specs']).isNotEmpty) Text(str(it, const ['specs']), style: small),
-                      if (str(it, const ['orderNumber']).isNotEmpty)
-                        Text('Order Ref: ${str(it, const ['orderNumber'])}', style: small.copyWith(color: c.info)),
-                      Text(
-                        '${it['quantity'] ?? 1}${str(it, const ['unit']).isEmpty ? '' : ' ${str(it, const ['unit'])}'}'
-                        ' × ${rfqRupees(numOr(it, const ['unitPrice']) > 0 ? it['unitPrice'] : 0)}',
-                        style: small,
-                      ),
-                    ],
-                  ),
-                ),
-                Text(
-                  rfqRupees(
-                    numOr(it, const ['amount']) != 0
-                        ? it['amount']
-                        : numOr(it, const ['unitPrice']) * (numOr(it, const ['quantity']) == 0 ? 1 : numOr(it, const ['quantity'])),
-                  ),
-                  style: AppFonts.panel(size: 13.5, weight: FontWeight.w700, color: c.textPrimary),
-                ),
-              ],
-            ),
-          ),
-        Divider(color: c.borderSubtle),
-        if (cgst > 0 || sgst > 0) ...[
-          AmountRow('Taxable Amount', rfqRupees(subtotal)),
-          if (cgst > 0) AmountRow('CGST (9%)', rfqRupees(cgst)),
-          if (sgst > 0) AmountRow('SGST (9%)', rfqRupees(sgst)),
-        ],
-        if (freight > 0) AmountRow('Freight / Delivery', rfqRupees(freight)),
-        AmountRow('Grand Total', rfqRupees(total), bold: true),
-        if (!quotation && (paid > 0 || balance > 0)) ...[
-          if (paid > 0) AmountRow('Amount Paid', rfqRupees(paid), color: c.success),
-          AmountRow('Balance Due', rfqRupees(balance), color: balance > 0 ? c.danger : c.success),
-        ],
-        const SizedBox(height: 8),
-        Text.rich(
-          TextSpan(
-            children: [
-              const TextSpan(text: 'Amount in Words: ', style: TextStyle(fontWeight: FontWeight.w700)),
-              TextSpan(text: rfqAmountInWords(total)),
-            ],
-          ),
-          style: AppFonts.panel(size: 12.5, color: c.textSecondary),
-        ),
-        if (terms.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Text(
-            'Terms & Conditions:',
-            style: AppFonts.panel(size: 13, weight: FontWeight.w700, color: c.textSecondary),
-          ),
-          for (final t in terms) Text(t, style: AppFonts.panel(size: 12, color: c.textMuted, height: 1.4)),
-        ],
-      ],
+    final normalizedInvoice = <String, dynamic>{
+      ...invoice,
+      if (str(invoice, const ['invoiceTitle']).isEmpty && str(asJson(invoice['settingsSnapshot']), const ['invoiceTitle']).isEmpty)
+        'invoiceTitle': 'QUOTATION INVOICE',
+      if (invoice['isQuotation'] == null) 'isQuotation': true,
+    };
+    return InvoiceDocumentCard(
+      invoice: normalizedInvoice,
+      customer: customer,
+      settings: settings,
     );
   }
 }

@@ -17,6 +17,7 @@ import '../../../widgets/motion.dart';
 import '../staff_nav.dart';
 import '../widgets/panel_form.dart';
 import '../widgets/staff_widgets.dart';
+import 'crm_records_models.dart';
 import 'crm_records_repository.dart';
 import 'crm_records_widgets.dart';
 import 'rfq_form_logic.dart';
@@ -43,20 +44,38 @@ void _setText(TextEditingController c, String t) {
 }
 
 class RfqFormScreen extends StatelessWidget {
-  const RfqFormScreen({super.key, this.customerId, this.companyId, this.leadId});
+  const RfqFormScreen({
+    super.key,
+    this.customerId,
+    this.companyId,
+    this.leadId,
+    this.rfqId,
+    this.initialRfq,
+  });
+
   final String? customerId;
   final String? companyId;
   final String? leadId;
+  final String? rfqId;
+  final RfqRecord? initialRfq;
+
+  bool get _isEdit => rfqId != null && rfqId!.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
     return CrmGate(
       module: ModuleKeys.crm,
       submodule: 'customer-rfq',
-      page: 'rfq-create',
-      action: 'create',
-      title: 'Create Customer RFQ',
-      child: _RfqForm(customerId: customerId, companyId: companyId, leadId: leadId),
+      page: _isEdit ? 'rfq-list' : 'rfq-create',
+      action: _isEdit ? 'update' : 'create',
+      title: _isEdit ? 'Edit Customer RFQ' : 'Create Customer RFQ',
+      child: _RfqForm(
+        customerId: customerId,
+        companyId: companyId,
+        leadId: leadId,
+        rfqId: rfqId,
+        initialRfq: initialRfq,
+      ),
     );
   }
 }
@@ -102,10 +121,12 @@ class _Picked {
 }
 
 class _RfqForm extends StatefulWidget {
-  const _RfqForm({this.customerId, this.companyId, this.leadId});
+  const _RfqForm({this.customerId, this.companyId, this.leadId, this.rfqId, this.initialRfq});
   final String? customerId;
   final String? companyId;
   final String? leadId;
+  final String? rfqId;
+  final RfqRecord? initialRfq;
 
   @override
   State<_RfqForm> createState() => _RfqFormState();
@@ -169,6 +190,7 @@ class _RfqFormState extends State<_RfqForm> {
   final Map<String, TextEditingController> _purchase = {};
 
   CrmRecordsRepository get _repo => CrmRecordsRepository.of(context);
+  bool get _isEdit => widget.rfqId != null && widget.rfqId!.isNotEmpty;
   String get _subMode => _status[_intake]!;
   bool get _isNew => _intake != 'company' && _subMode == 'new';
   String get _partyWord => _intake;
@@ -291,6 +313,10 @@ class _RfqFormState extends State<_RfqForm> {
   /// Opened from a customer / company / lead: that record is linked (web
   /// navigation state customer / company / lead).
   Future<void> _prefill(CrmRecordsRepository repo, Future<void> staff) async {
+    if (_isEdit) {
+      await _prefillEdit(repo, staff);
+      return;
+    }
     final type = widget.customerId != null
         ? 'customer'
         : widget.companyId != null
@@ -328,6 +354,116 @@ class _RfqFormState extends State<_RfqForm> {
   }
 
   // ─── Linked record ──────────────────────────────────────────────────────────
+
+  /// Opened via "Edit RFQ": fetches GET /rfqs/:id, blocks moved RFQs and
+  /// hydrates party details, addresses, assignee and product carts.
+  Future<void> _prefillEdit(CrmRecordsRepository repo, Future<void> staff) async {
+    setState(() => _prefilling = true);
+    try {
+      await staff;
+      Json existing = widget.initialRfq?.raw ?? const {};
+      try {
+        existing = (await repo.rfq(widget.rfqId!)).raw;
+      } catch (_) {
+        if (existing.isEmpty) rethrow;
+      }
+      if (!mounted) return;
+      if (rfqIsMovedToOrder(existing)) {
+        showSnack(context, 'This RFQ has already been moved to Order Management and cannot be edited.');
+        Navigator.of(context).pop(false);
+        return;
+      }
+      final rawSrc = str(existing, const ['sourceType']).toLowerCase();
+      final srcType = (rawSrc == 'company' || rawSrc == 'lead' || rawSrc == 'customer')
+          ? rawSrc
+          : (str(existing, const ['companyRef', 'companyId']).isNotEmpty
+                ? 'company'
+                : (str(existing, const ['leadId']).isNotEmpty ? 'lead' : 'customer'));
+      String digits10(String v) {
+        final d = v.replaceAll(RegExp(r'\D'), '');
+        return d.length > 10 ? d.substring(d.length - 10) : d;
+      }
+
+      final cleanPhone = digits10(str(existing, const ['phone']));
+      Json? matched;
+      try {
+        if (srcType == 'customer') {
+          final custId = str(existing, const ['customerId']);
+          final list = (await repo.customers()).map((c) => c.raw).toList();
+          matched = list.where((c) {
+            final idMatch = custId.isNotEmpty &&
+                (str(c, const ['_id', 'id']) == custId || str(c, const ['customerId']) == custId);
+            final phoneMatch = cleanPhone.length >= 7 && digits10(str(c, const ['mobile', 'phone'])) == cleanPhone;
+            return idMatch || phoneMatch;
+          }).firstOrNull;
+        } else if (srcType == 'lead') {
+          final leadId = str(existing, const ['leadId']);
+          final list = await repo.leads();
+          matched = list.where((l) {
+            final idMatch = leadId.isNotEmpty &&
+                (str(l, const ['_id', 'id']) == leadId || str(l, const ['leadId']) == leadId);
+            final phoneMatch = cleanPhone.length >= 7 && digits10(str(l, const ['mobile', 'phone'])) == cleanPhone;
+            return idMatch || phoneMatch;
+          }).firstOrNull;
+        } else if (srcType == 'company') {
+          final compRef = idOf(existing['companyRef']);
+          final compId = str(existing, const ['companyId']);
+          final list = await repo.rfqCompanies();
+          matched = list.where((co) {
+            final refMatch = compRef.isNotEmpty && str(co, const ['_id', 'id']) == compRef;
+            final idMatch = compId.isNotEmpty && str(co, const ['companyId']) == compId;
+            return refMatch || idMatch;
+          }).firstOrNull;
+        }
+      } catch (_) {}
+      if (!mounted) return;
+      final hydratedItems = rfqFormItemsFromExisting(existing);
+      final assignee = rfqResolveAssignee(existing, _staff);
+      _update(() {
+        _intake = srcType;
+        _status[srcType] = 'existing';
+        _record = matched;
+        _locked = matched == null
+            ? {}
+            : {
+                for (final k in rfqLockableFields)
+                  if ((rfqRecordFields(srcType, matched)[k] ?? '').trim().isNotEmpty) k,
+              };
+        _name.text = str(existing, const ['customerName', 'name']);
+        _company.text = str(existing, const ['companyName', 'company']);
+        _phone.text = str(existing, const ['phone']);
+        _email.text = str(existing, const ['email']);
+        _gst.text = str(existing, const ['gst', 'gstNumber']);
+        _permanent.text = str(existing, const ['permanentAddress']);
+        _delivery.text = str(existing, const ['deliveryAddress', 'doorNo']);
+        _deliveryPin.text = str(existing, const ['deliveryPincode', 'pincode']);
+        _pincode.text = str(existing, const ['pincode', 'deliveryPincode']);
+        final loc = str(existing, const ['location']);
+        _location = loc.isEmpty ? null : loc;
+        final qt = str(existing, const ['quotationType'], 'single').toLowerCase();
+        _quotationType = (qt == 'bulk' || qt == 'single') ? qt : 'single';
+        final pm = str(existing, const ['paymentMode', 'paymentStatus'], 'Pending');
+        _paymentMode = rfqPaymentTerms.containsKey(pm) ? pm : 'Pending';
+        final src = str(existing, const ['source'], 'direct lead');
+        _source = rfqSources.containsKey(src) ? src : 'direct lead';
+        final ctype = str(existing, const ['customerType']);
+        _customerType = rfqCustomerCategories.contains(ctype) ? ctype : _customerType;
+        _notes.text = str(existing, const ['notes']);
+        if (assignee != null) {
+          _assignedUser = assignee.$1.isEmpty ? null : assignee.$1;
+          _assignedName = assignee.$2;
+        }
+        _items
+          ..clear()
+          ..addAll(hydratedItems);
+      });
+      _refreshSavedAddresses();
+    } catch (e) {
+      if (mounted) showCrmError(context, e);
+    } finally {
+      if (mounted) setState(() => _prefilling = false);
+    }
+  }
 
   /// Ot / kt / At — fill (and lock) the fields from the record.
   void _selectRecord(Json n) {
@@ -859,16 +995,24 @@ class _RfqFormState extends State<_RfqForm> {
     setState(() => _saving = true);
     Json res;
     try {
-      res = await _repo.createRfq(payload);
+      res = _isEdit ? await _repo.updateRfq(widget.rfqId!, payload) : await _repo.createRfq(payload);
     } catch (e) {
       if (mounted) {
-        showSnack(context, _errorOr(e, 'Failed to submit Customer RFQ. Please check the fields and try again.'));
+        showSnack(
+          context,
+          _errorOr(e, 'Failed to ${_isEdit ? 'update' : 'submit'} Customer RFQ. Please check the fields and try again.'),
+        );
       }
       return;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
     if (!mounted) return;
+    if (_isEdit) {
+      showSnack(context, str(res, const ['message'], 'RFQ updated successfully!'));
+      context.pop(true);
+      return;
+    }
     showSnack(context, rfqCreatedToast(res));
     await _showSuccess(res);
   }
@@ -974,9 +1118,12 @@ class _RfqFormState extends State<_RfqForm> {
   Widget build(BuildContext context) {
     final carts = rfqCarts(_items);
     return Scaffold(
-      appBar: AppBar(title: const LiveTitle(Text('Create Customer RFQ')), flexibleSpace: const AppBarSkyline()),
+      appBar: AppBar(
+        title: LiveTitle(Text(_isEdit ? 'Edit Customer RFQ' : 'Create Customer RFQ')),
+        flexibleSpace: const AppBarSkyline(),
+      ),
       bottomNavigationBar: SubmitBar(
-        label: 'Submit RFQ',
+        label: _isEdit ? 'Update RFQ' : 'Submit RFQ',
         icon: Icons.save_outlined,
         loading: _saving,
         onPressed: _saving || _prefilling ? null : _submit,
@@ -1670,10 +1817,18 @@ class _RfqFormState extends State<_RfqForm> {
     final purchase = _purchaseCtrl(cart);
     final single = cart.items.length == 1;
     final negotiated = r.negotiatedPrice ?? 0;
-    final hasMargin = single && (r.price ?? 0) > 0 && negotiated > 0;
-    final margin = hasMargin ? r.price! - negotiated : 0;
-    final marginPct = hasMargin ? margin / r.price! * 100 : 0;
-    final cartBase = cart.items.fold<num>(0, (e, t) => e + (t.price ?? 0) * (t.quantity ?? 1));
+    final cartItemTotalWithGst = cart.totalWithGst;
+    final exceedsItemTotal = negotiated > cartItemTotalWithGst;
+    final deliveryErrorText = exceedsItemTotal
+        ? 'Delivery Charge cannot exceed Item Total (${rfqMoney(cartItemTotalWithGst)}).'
+        : null;
+    final deliveryHelperText = !exceedsItemTotal
+        ? (cartItemTotalWithGst <= 0
+            ? 'Item Total is ₹0 — Delivery Charge cannot exceed ₹0.'
+            : (!single && negotiated > 0
+                ? 'Common delivery charge applied to all ${cart.items.length} products in Cart #$n'
+                : null))
+        : null;
     String chip(String mode) => switch (mode) {
       'matched' => '🎯 Location & Product (${view.matched.length})',
       'location' => '📍 ${view.label} (${view.byLocation.length})',
@@ -1806,41 +1961,21 @@ class _RfqFormState extends State<_RfqForm> {
           const SizedBox(height: 10),
           _Text(
             controller: purchase,
-            label: single
-                ? 'Vendor Purchase Rate (₹ / ${r.unit.isEmpty ? 'unit' : r.unit})'
-                : 'Vendor Purchase Rate (Common for Cart #$n)',
-            hint: 'Purchase rate',
+            label: single ? 'Delivery Charge ₹' : 'Delivery Charge (Common for Cart #$n)',
+            hint: 'Delivery charge',
+            helper: deliveryHelperText,
+            errorText: deliveryErrorText,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: _rateInput,
+            validator: (v) {
+              final val = _parseNum(v) ?? 0;
+              if (val > cartItemTotalWithGst) {
+                return 'Delivery Charge cannot exceed Item Total (${rfqMoney(cartItemTotalWithGst)}).';
+              }
+              return null;
+            },
             onChanged: (v) => setState(() => rfqSetCartPurchaseRate(_items, cart.cartId, _parseNum(v))),
           ),
-          if (hasMargin)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text('Estimated Margin:', style: AppFonts.panel(size: 11.5, color: c.textMuted)),
-                  ),
-                  Text(
-                    '${margin >= 0 ? '+' : '−'}${rfqMoney(margin.abs())} (${marginPct.toStringAsFixed(1)}%)',
-                    style: AppFonts.panel(
-                      size: 11.5,
-                      weight: FontWeight.w600,
-                      color: margin >= 0 ? c.success : c.danger,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (!single && negotiated > 0 && cartBase > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                'Common vendor rate applied to all ${cart.items.length} products in Cart #$n',
-                style: AppFonts.panel(size: 11.5, color: c.textMuted),
-              ),
-            ),
         ],
       ),
     );
@@ -1926,6 +2061,7 @@ class _Text extends StatelessWidget {
     this.locked = false,
     this.obscure = false,
     this.helper,
+    this.errorText,
     this.tooltip,
     this.onChanged,
     this.inputFormatters,
@@ -1943,6 +2079,7 @@ class _Text extends StatelessWidget {
   final bool locked;
   final bool obscure;
   final String? helper;
+  final String? errorText;
   final String? tooltip;
   final ValueChanged<String>? onChanged;
   final List<TextInputFormatter>? inputFormatters;
@@ -1965,6 +2102,8 @@ class _Text extends StatelessWidget {
         hintText: hint,
         helperText: helper,
         helperMaxLines: 3,
+        errorText: errorText,
+        errorMaxLines: 3,
         counterText: maxLength == null ? null : '',
         alignLabelWithHint: maxLines > 1,
         prefixIcon: icon == null ? null : Icon(icon, size: 20),

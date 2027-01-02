@@ -1729,10 +1729,19 @@ void main() {
       expect(LeadDetailData.followUp(const {}), 'Not scheduled');
       expect(LeadDetailData.followUp({'followUpDateTime': '2026-12-20 10:30'}), '20 Dec 2026, 10:30 AM');
       expect(LeadDetailData.followUp({'followUpDate': '2026-12-20'}), '20 Dec 2026');
-      expect(LeadDetailData.createdDate({'leadDate': '2026-12-02', 'createdAt': '2026-11-01T10:00:00'}), '02 Dec 2026');
+      expect(
+        LeadDetailData.createdDate({'leadDate': '2026-12-02', 'createdAt': '2026-11-01T10:00:00'}),
+        '02 Dec 2026, 10:00 AM',
+      );
+      expect(LeadDetailData.createdDate({'leadDate': '2026-12-02'}), '02 Dec 2026');
       expect(LeadDetailData.createdDate(const {}), '—');
       expect(LeadDetailData.reminderDue({'date': '2026-12-20 16:05'}), '20 Dec 2026, 04:05 PM');
       expect(LeadDetailData.reminderDue(const {}), 'Not set');
+
+      expect(leadFormConfirmPasswordError('', ''), isNull);
+      expect(leadFormConfirmPasswordError('secret1', ''), 'Please confirm the lead password');
+      expect(leadFormConfirmPasswordError('secret1', 'other12'), 'Passwords do not match');
+      expect(leadFormConfirmPasswordError('secret1', 'secret1'), isNull);
     });
 
     test('source shows the agent code or the upper-cased source', () {
